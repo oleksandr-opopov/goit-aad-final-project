@@ -1,0 +1,93 @@
+[
+  {
+    "ts": 1797896224.634469,
+    "agent_name": "supervisor",
+    "thread_id": "demo-thread-1-booker-62cf99",
+    "event": "route",
+    "route": "booker"
+  },
+  {
+    "ts": 1797896225.9988768,
+    "agent_name": "booker",
+    "thread_id": "demo-thread-1-booker-62cf99",
+    "event": "tool_call",
+    "tool": "book_hotel"
+  },
+  {
+    "ts": 1797896226.987901,
+    "agent_name": "booker",
+    "thread_id": "demo-thread-1-booker-62cf99",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797896227.809376,
+    "agent_name": "supervisor",
+    "thread_id": "demo-thread-1-planner-85a68e",
+    "event": "route",
+    "route": "planner"
+  },
+  {
+    "ts": 1797896229.030321,
+    "agent_name": "planner",
+    "thread_id": "demo-thread-1-planner-85a68e",
+    "event": "tool_call",
+    "tool": "get_weather"
+  },
+  {
+    "ts": 1797896229.332614,
+    "agent_name": "planner",
+    "thread_id": "demo-thread-1-planner-85a68e",
+    "event": "tool_call",
+    "tool": "convert_currency"
+  },
+  {
+    "ts": 1797896230.9945998,
+    "agent_name": "planner",
+    "thread_id": "demo-thread-1-planner-85a68e",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797896231.86202,
+    "agent_name": "supervisor",
+    "thread_id": "demo-thread-1-researcher-363445",
+    "event": "route",
+    "route": "researcher"
+  },
+  {
+    "ts": 1797896233.256557,
+    "agent_name": "researcher",
+    "thread_id": "demo-thread-1-researcher-363445",
+    "event": "retrieve",
+    "docs": 1
+  },
+  {
+    "ts": 1797896234.517216,
+    "agent_name": "researcher",
+    "thread_id": "demo-thread-1-researcher-363445",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797896235.089241,
+    "agent_name": "supervisor",
+    "thread_id": "demo-thread-1-general-e7b70f",
+    "event": "route",
+    "route": "general"
+  },
+  {
+    "ts": 1797896236.390826,
+    "agent_name": "general",
+    "thread_id": "demo-thread-1-general-e7b70f",
+    "event": "tool_call",
+    "tool": "get_weather"
+  },
+  {
+    "ts": 1797896237.0563111,
+    "agent_name": "general",
+    "thread_id": "demo-thread-1-general-e7b70f",
+    "event": "final",
+    "stop_reason": "completed"
+  }
+]

@@ -1,0 +1,35 @@
+MCP tools: ['book_hotel', 'calculate', 'convert_currency', 'get_city_info', 'get_weather', 'search_knowledge']
+
+Запит: Забронюй готель у Парижі на 2 ночі
+  thread:      demo-thread-1-booker-62cf99
+  route:       booker (очікувано booker)
+  agent:       booker
+  stop_reason: completed
+  answer:      Заявку на готель у Парижі на 2 ночі створено. Вона очікує підтвердження оператора, тому бронювання ще не остаточне. Після підтвердження я можу допомогти з іншими деталями.
+
+Запит: Склади план: погода в Римі і курс 100 EUR до USD
+  thread:      demo-thread-1-planner-85a68e
+  route:       planner (очікувано planner)
+  agent:       planner
+  stop_reason: completed
+  answer:      **Погода в Римі:** сонячно, 18°C.
+
+**Курс 100 EUR до USD:** 100 EUR = 108,7 USD.
+
+У документах немає дати прогнозу чи курсу, тому я не можу сказати, наскільки вони актуальні. Більше даних для плану немає.
+
+Запит: Чи потрібна медична страховка для Шенгену?
+  thread:      demo-thread-1-researcher-363445
+  route:       researcher (очікувано researcher)
+  agent:       researcher
+  stop_reason: completed
+  answer:      Так, за наданими даними для в'їзду за Шенгенською візою потрібна медична страховка з покриттям не менше 30 000 EUR.
+
+Документи не містять інформації про інші умови, наприклад про строк дії полісу, територію покриття чи винятки, тому ці питання я не можу підтвердити.
+
+Запит: Яка погода в Берліні?
+  thread:      demo-thread-1-general-e7b70f
+  route:       general (очікувано general)
+  agent:       general
+  stop_reason: completed
+  answer:      У Берліні зараз дощ, температура близько 9°C.

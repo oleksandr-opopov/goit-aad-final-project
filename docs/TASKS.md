@@ -32,20 +32,20 @@
 
 | ID | Задача | Результат | Залежить | Вимога | Год | Стан |
 |---|---|---|---|---|---|---|
-| T-201 | `MASState` (ARCHITECTURE §5) і Pydantic-модель `RouteDecision` з `Literal["planner","booker","researcher","general"]` | `mas_langgraph.py` | T-002 | B1.1 | 0.2 | ☐ |
-| T-202 | `supervisor_node` через `with_structured_output(RouteDecision)`; при невалідному виході маршрут `general` | вузол | T-201 | B1.1 | 0.3 | ☐ |
-| T-203 | `planner`: Plan-and-Execute (planner → executor → replanner); executor лише з читальними tools; кроки без розпізнаного tool відкидаються (тест) | підграф | T-201, T-212 | B1.2 | 0.6 | ☐ |
-| T-204 | `researcher`: Agentic RAG, `search_knowledge` через MCP; запит перекладається англійською | вузол | T-211 | B1.2 | 0.3 | ☐ |
-| T-205 | `booker`: ReAct з `max_steps` і `timeout`; `book_hotel` через тимчасову заглушку до T-306 | вузол | T-211 | B1.1 | 0.4 | ☐ |
-| T-206 | `general`: ReAct з `get_weather`, `convert_currency`, `get_city_info`, `calculate` | вузол | T-211 | B1.1 | 0.3 | ☐ |
-| T-207 | Граф: conditional edges від supervisor, `respond`, `END` | скомпільований граф | T-202…T-206 | B1.1 | 0.2 | ☐ |
-| T-208 | `AsyncSqliteSaver` у `agent_state.db`; `thread_id` (AD-09) | checkpointer | T-207 | B1.3 | 0.2 | ☐ |
-| T-209 | Траєкторія з `agent_name` у `trajectory.json` (один файл на MAS) | `trajectory.json` | T-003, T-207 | B1.4 | 0.2 | ☐ |
-| T-210 | Демо: ≥3 запитів (booker, planner, researcher; general — додатково) і persistence-тест «старт → kill → resume» | вивід демо | T-208, T-209 | B1.3, B1.5 | 0.5 | ☐ |
-| T-211 | `MultiServerMCPClient` (async): stdio у розробці, http у контейнері; `get_tools()` | клієнт MCP | T-106 | B3.5 | 0.3 | ☐ |
-| T-212 | Прив'язка tools за allowlist (AGENTS §11): `tools_for(agent)` | функція | T-211 | A4.3 (ранній) | 0.2 | ☐ |
-| T-213 | Демо ≥2 запитів, де агенти викликають MCP-tools; вивід збережено | `artifacts/demo_output.txt` | T-212 | B3.5 | 0.3 | ☐ |
-| T-214 | Scripted LLM (фейковий chat model із заготовленими відповідями) і офлайн-тести графа та guard-ів без мережі | тести, `pytest` офлайн зелений | T-207 | GEN-07, NFR-03, ARCH-12 | 0.2 | ☐ |
+| T-201 | `MASState` (ARCHITECTURE §5) і Pydantic-модель `RouteDecision` з `Literal["planner","booker","researcher","general"]` | `mas_langgraph.py` | T-002 | B1.1 | 0.2 | ✅ 2026-12-22 `mas_langgraph.py` |
+| T-202 | `supervisor_node` через `with_structured_output(RouteDecision)`; при невалідному виході маршрут `general` | вузол | T-201 | B1.1 | 0.3 | ✅ 2026-12-22 (невалідний вихід → general) |
+| T-203 | `planner`: Plan-and-Execute (planner → executor → replanner); executor лише з читальними tools; кроки без розпізнаного tool відкидаються (тест) | підграф | T-201, T-212 | B1.2 | 0.6 | ✅ 2026-12-22 (планувальник з відкиданням чужих tools, тест) |
+| T-204 | `researcher`: Agentic RAG, `search_knowledge` через MCP; запит перекладається англійською | вузол | T-211 | B1.2 | 0.3 | ✅ 2026-12-22 (RAG; тест на адаптер-формат) |
+| T-205 | `booker`: ReAct з `max_steps` і `timeout`; `book_hotel` через тимчасову заглушку до T-306 | вузол | T-211 | B1.1 | 0.4 | ✅ 2026-12-22 (ReAct з max_steps/timeout/max_repeats) |
+| T-206 | `general`: ReAct з `get_weather`, `convert_currency`, `get_city_info`, `calculate` | вузол | T-211 | B1.1 | 0.3 | ✅ 2026-12-22 (`tools_legacy.py` з `calculate`, без eval) |
+| T-207 | Граф: conditional edges від supervisor, `respond`, `END` | скомпільований граф | T-202…T-206 | B1.1 | 0.2 | ✅ 2026-12-22 |
+| T-208 | `AsyncSqliteSaver` у `agent_state.db`; `thread_id` (AD-09) | checkpointer | T-207 | B1.3 | 0.2 | ✅ 2026-12-22 (`AsyncSqliteSaver`, тест між інстансами) |
+| T-209 | Траєкторія з `agent_name` у `trajectory.json` (один файл на MAS) | `trajectory.json` | T-003, T-207 | B1.4 | 0.2 | ✅ 2026-12-22 (`trajectory.json`, `agent_name` у 13/13 подій) |
+| T-210 | Демо: ≥3 запитів (booker, planner, researcher; general — додатково) і persistence-тест «старт → kill → resume» | вивід демо | T-208, T-209 | B1.3, B1.5 | 0.5 | ✅ 2026-12-22 (4 запити; resume з окремого процесу) |
+| T-211 | `MultiServerMCPClient` (async): stdio у розробці, http у контейнері; `get_tools()` | клієнт MCP | T-106 | B3.5 | 0.3 | ◐ stdio ✅ 2026-12-22; http у контейнері — після T-501 |
+| T-212 | Прив'язка tools за allowlist (AGENTS §11): `tools_for(agent)` | функція | T-211 | A4.3 (ранній) | 0.2 | ✅ 2026-12-22 (`tools_for`) |
+| T-213 | Демо ≥2 запитів, де агенти викликають MCP-tools; вивід збережено | `artifacts/demo_output.txt` | T-212 | B3.5 | 0.3 | ✅ 2026-12-22 (`artifacts/demo_output.txt`, MCP через stdio) |
+| T-214 | Scripted LLM (фейковий chat model із заготовленими відповідями) і офлайн-тести графа та guard-ів без мережі | тести, `pytest` офлайн зелений | T-207 | GEN-07, NFR-03, ARCH-12 | 0.2 | ✅ 2026-12-22 (20+ офлайн тестів, без мережі) |
 
 ## W2b. CrewAI-гібрид (USR-10; очікує Q-08; номери T-22x)
 
