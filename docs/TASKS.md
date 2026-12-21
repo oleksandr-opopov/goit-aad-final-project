@@ -21,10 +21,10 @@
 
 | ID | Задача | Результат | Залежить | Вимога | Год | Стан |
 |---|---|---|---|---|---|---|
-| T-101 | `mcp_server.py`: FastMCP-застосунок і 5 tools (`get_weather`, `convert_currency`, `get_city_info`, `search_knowledge`, `book_hotel`) з докстрінгами, Pydantic-валідацією, `try/except`, відповіддю `{status, data│error}` | `mcp_server.py` | T-002 | B3.1 | 0.8 | ☐ |
-| T-102 | 2 resources: `travel://rules/schengen`, `travel://hotels/catalog` | у `mcp_server.py` | T-101 | B3.2 | 0.3 | ☐ |
-| T-103 | 2 prompts: `trip_summary`, `booking_reply` | у `mcp_server.py` | T-101 | B3.3 | 0.3 | ☐ |
-| T-104 | `test_mcp_server.py`: ≥6 асинхронних тестів; перевіряють `list_tools`, `call_tool`, `list_resources`, `list_prompts`; вивід pass збережено | `test_mcp_server.py`, `artifacts/test_mcp_output.txt` | T-101…T-103 | B3.4 | 0.5 | ☐ |
+| T-101 | `mcp_server.py`: FastMCP-застосунок і 5 tools (`get_weather`, `convert_currency`, `get_city_info`, `search_knowledge`, `book_hotel`) з докстрінгами, Pydantic-валідацією, `try/except`, відповіддю `{status, data│error}` | `mcp_server.py` | T-002 | B3.1 | 0.8 | ✅ |
+| T-102 | 2 resources: `travel://rules/schengen`, `travel://hotels/catalog` | у `mcp_server.py` | T-101 | B3.2 | 0.3 | ✅ |
+| T-103 | 2 prompts: `trip_summary`, `booking_reply` | у `mcp_server.py` | T-101 | B3.3 | 0.3 | ✅ |
+| T-104 | `test_mcp_server.py`: ≥6 асинхронних тестів; перевіряють `list_tools`, `call_tool`, `list_resources`, `list_prompts`; вивід pass збережено | `test_mcp_server.py`, `artifacts/test_mcp_output.txt` | T-101…T-103 | B3.4 | 0.5 | ✅ |
 | T-105 | Індексація KB у ChromaDB (10 англомовних документів), ідемпотентна: якщо колекція порожня, індексуємо | функція `ingest()` | T-002 | B3.1, ARCH-04 | 0.3 | ☐ |
 | T-106 | Запуск MCP: stdio (локально) і streamable HTTP (порт 8200, шлях `/mcp`), smoke через клієнт | перевірений запуск обох транспортів | T-101 | B3.5, D-04 | 0.4 | ☐ |
 
