@@ -129,6 +129,7 @@ TOOL_PERMISSIONS = {
     "booker":     {"book_hotel", "get_city_info", "search_knowledge"},
     "researcher": {"search_knowledge"},
     "general":    {"get_weather", "convert_currency", "get_city_info", "calculate"},
+    "crew_researcher": {"search_knowledge"},  # W2b (Q-08): researcher-крю, див. §13
 }
 RISKY_TOOLS = {"book_hotel"}
 ```
@@ -142,3 +143,14 @@ RISKY_TOOLS = {"book_hotel"}
 - **Один маршрут на запит.** Handoff усередині одного ходу не реалізовано. Handoff між ходами одного `thread_id` є: supervisor маршрутизує кожен запит заново, а `messages` зберігають контекст. SC-04 перевіряє два ходи: `researcher` → `booker`.
 - **Planner не бронює.** Якщо мандрівник просить і план, і бронювання, supervisor надсилає запит у `booker`. Планування окремо.
 - **Вузькі allowlist** знижують гнучкість: ReAct-агент не може відповісти на питання, яке потребує чужого tool. Це свідома ціна безпеки.
+
+## 13. CrewAI: researcher-крю (W2b, очікує Q-08)
+
+- **Що.** `researcher` реалізується як крю CrewAI з двох агентів: `retriever` (викликає `search_knowledge` через MCP) і `verifier` (перевіряє, що відповідь спирається на знайдені документи; tools немає).
+- **Де.** Сервіс `crew-agents/` (C-CRW, P-10). Вузол `researcher` в LangGraph викликає `researcher_crew()` (AD-12). Запит — `POST /internal/v1/crew/research` (PROTOCOLS §3.1).
+- **Чому.** ТЗ і USR-10 вимагають частину агентів на CrewAI. Researcher — найменш ризикована частина: без HITL і без ризикових tools.
+- **Процес.** Послідовний процес CrewAI; делегування між агентами вимкнено; ліміт кроків крю — як `max_steps`. Назви параметрів звіряємо в T-220 (ctx7).
+- **LLM.** Адаптер `BaseLLM` поверх `ChatOpenAI` з заголовком `x-opencode-session` (RSK-11). У T-220 перевіряємо, чи LiteLLM-шлях передає заголовок; якщо так, адаптер не потрібен.
+- **Відмова.** Крю недоступне або минув тайм-аут → `researcher` відповідає без вигадування (ARCH-10), `stop_reason=error`.
+- **Трасування.** `researcher_crew()` обгорнуто в `@traceable` (AD-11, RSK-16).
+- Якщо Q-08 відповідає «ні», розділ видаляємо, а `researcher` лишається на LangGraph.

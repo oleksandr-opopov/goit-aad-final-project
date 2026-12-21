@@ -1,142 +1,162 @@
-# Контейнери на Kiri
+# Контейнери (Docker, Podman, Kiri)
 
-Документ описує контейнери системи, образи, мережі, томи, конфігурацію, запуск і перевірки. Протоколи між контейнерами: [PROTOCOLS.md](PROTOCOLS.md). Архітектура: [ARCHITECTURE.md](ARCHITECTURE.md). Безпека: [SECURITY.md](SECURITY.md).
+Документ описує контейнери системи, образи, мережі, томи, конфігурацію, запуск і перевірки. Один `compose.yaml` у корені має працювати в Docker, Podman або Kiri (USR-15). Протоколи: [PROTOCOLS.md](PROTOCOLS.md). Архітектура і розташування сервісів: [ARCHITECTURE.md](ARCHITECTURE.md) §3, §10. Безпека: [SECURITY.md](SECURITY.md). Що вже перевірено на цій машині: §11.
 
 ## 1. Цільове середовище
 
-[Kiri](https://runkiri.com/) складається з кількох продуктів. Стан і статус беруться з сайту (перевірено 2026-12-21).
-
-| Продукт | Статус | Використання в проєкті |
+| Рушій | Стан на цій машині (2026-12-22) | Роль у проєкті |
 |---|---|---|
-| Kiri Container Runtime 0.3.3 | beta; платформи і системні вимоги звірити на runkiri.com | основне середовище: запуск і демо |
-| Kiri Linux `v0.3.0-alpha.2` | alpha; immutable Linux без SSH, керування через API | не використовуємо; опція для окремого сервера |
-| `kiri k8s start` (локальний k3s) | доступний у Runtime | не використовуємо в курсовій частині |
+| Kiri Container Runtime 0.3.3 (beta) | `kiri doctor`: усе ok. `kiri compose` падає без плагіна `docker compose` (Q-11) | основне середовище для демо (вимога замовника) |
+| Docker (CLI) | CLI є; плагін `docker compose` відсутній (`docker compose version` → n/a); Docker Desktop не запущено; окремо є `docker-compose` 5.8.1 | сумісність зі стандартом Compose |
+| Podman | контекст `podman` відповідає (engine 6.1.4); `podman compose config` для чернетки — ok (провайдер docker-compose) | план Б і друга перевірка портативності |
+| Kubernetes (`kiri k8s`, локальний k3s) | доступний у Kiri | не використовуємо: поза межами здачі |
 
-Kiri Runtime сумісний з Docker: за даними runkiri.com, працюють `docker` і `docker compose`, збірка через BuildKit. Тому той самий `deploy/compose.yaml` можна запустити в Docker Desktop або OrbStack (план B, §9).
+Усі рушії читають один файл. Використовуємо спільну частину стандарту Compose: `build`, `env_file`, `expose`, `ports`, іменовані `volumes`, `networks` з `internal`, `healthcheck`, `depends_on` з `condition`, `read_only`, `cap_drop`, `security_opt`, `tmpfs`, `user`, `mem_limit`, `profiles`. Опцій, яких немає в одному з рушіїв, не використовуємо. Перевірка підтримки — K-VER-13.
 
 ## 2. Можливості Kiri, на які спираємося
 
-Наведено зі сторінки runkiri.com/runtime. Можливості, від яких залежить здача, перевіряються в §8.
+Перевірено `kiri --help` і `kiri doctor` (2026-12-22).
 
-- `kiri compose` запускає Compose-файл. Підкоманди і прапорці звіряємо з `kiri compose --help` (K-VER-01).
-- Збірка образів через BuildKit (`docker build`).
-- Імена сервісів виду `<name>.kiri.localhost` (приклад на сайті: `api.myapp.kiri.localhost`). Точну схему для проєкту фіксуємо в K-VER-01.
-- Скан образів на відомі вразливості: плагін Trivy (за даними runkiri.com). Звіт — K-VER-12.
-- `kiri share <порт>`: публічне HTTPS-посилання. За даними runkiri.com, відкрити його може будь-хто, хто має посилання. **Лише gateway і лише за рішенням (OP-H07).**
+- `kiri compose` делегує до Docker-сумісних команд. Без плагіна `docker compose` падає з `docker: unknown command: docker compose` (Q-11). Перевірка — K-VER-01.
+- `kiri scan [--json] [--history] <образ>` — звіт про відомі вразливості образу (рушій Grype). Замінює Trivy з попередньої версії документа. Звіт — K-VER-12.
+- Імена сервісів: `*.kiri.local` (`kiri doctor`: ok; `kiri domains` керує портами роутерів). Схему імен фіксуємо в K-VER-01.
+- `kiri share` є в CLI, але **не використовуємо**: публікація назовні не потрібна (рішення 2026-12-22, USR-14).
 
 ## 3. Контейнери
 
-| ID | Сервіс | Образ | Роль | Порти | Томи | Залежить від | Мережі | Користувач |
+| ID | Сервіс (папка) | Dockerfile | Роль | Порти | Томи | Залежить від (healthy) | Мережі | Користувач |
 |---|---|---|---|---|---|---|---|---|
-| K-01 | `gateway` | `deploy/Dockerfile.gateway` | REST-шлюз (FastAPI): API-ключ, guards, rate limit, проксі | 8000 (публікується), решта `expose` | — | K-02 | `edge`, `internal` | `app` (10001) |
-| K-02 | `orchestrator` | `deploy/Dockerfile.agent-core` | LangGraph MAS, внутрішній REST, HITL, trajectory | 8100 (`expose`) | `agent-state` (bind `./runtime/state`) → `/data/state`; `artifacts` (bind `./artifacts`) → `/data/artifacts` | K-03 (healthy) | `internal` | `app` |
-| K-03 | `travel-mcp` | `deploy/Dockerfile.travel-mcp` | MCP-сервер (streamable HTTP): tools, resources, prompts, RAG | 8200 (`expose`) | `kb-data` (bind `./runtime/kb`) → `/data/chroma_db` | — | `internal` | `app` |
-| K-04 | `eval-runner` (профіль `jobs`) | `deploy/Dockerfile.agent-core` (та сама збірка, інша команда) | запуск `evals.py` і `red_team.py` проти gateway | — | `artifacts` → `/data/artifacts` | K-01 (healthy) | `internal` | `app` |
+| K-01 | `gateway` (`gateway/`) | `gateway/Dockerfile` | REST-шлюз (FastAPI): API-ключ, input guard, rate limit, output guard, проксі | `127.0.0.1:8000` (єдиний опублікований порт) | — | K-02 | `edge`, `internal` | `app` (10001) |
+| K-02 | `orchestrator` (`orchestrator/`) | `orchestrator/Dockerfile` | LangGraph MAS, внутрішній REST, HITL, trajectory, LangSmith | `expose: 8100` | `agent-state` → `/data/state`; `artifacts` → `/data/artifacts` | K-03 | `internal`, `egress` | `app` |
+| K-03 | `mcp-travel` (`mcp-travel/`) | `mcp-travel/Dockerfile` | MCP-сервер (streamable HTTP, шлях `/mcp`): tools, resources, prompts, RAG | `expose: 8200` | `kb-data` → `/data/chroma_db` | — | `internal` | `app` |
+| K-04 | `eval-runner` (`eval-runner/`, профіль `jobs`) | `eval-runner/Dockerfile` | запуск `evals.py` і `red_team.py` проти gateway | — | `artifacts` → `/data/artifacts` | K-01 | `internal` | `app` |
+| K-05 | `crew-agents` (`crew-agents/`; лише W2b, Q-08) | `crew-agents/Dockerfile` | researcher-крю (CrewAI), внутрішній REST (P-10) | `expose: 8300` | — | K-03 | `internal`, `egress` | `app` |
 
-Ліміти ресурсів і захист контейнерів: SEC-10 (SECURITY §5, §7).
+Ліміти ресурсів і захист контейнерів: SEC-10 (SECURITY §5, §7). Мережі й томи: §5.
 
 ## 4. Образи
 
-Один образ на роль. Кожен образ копіює лише потрібні файли (явний список `COPY`). Це зменшує поверхню атаки і не дає сервісу чужих залежностей (ARCH-13).
+Один Dockerfile на сервіс лежить у папці сервісу (`<назва>/Dockerfile`). Контекст збірки — корінь репозиторію (`context: .`). Кожен образ копіює з кореня лише потрібні файли явним списком `COPY` (ARCH-13). Так сервіс не отримує чужого коду і чужих залежностей.
 
-| Образ | Базовий | Що копіюється | Залежності |
+| Образ | Базовий | Що копіюється з кореня | Залежності (`<назва>/requirements.txt`) |
 |---|---|---|---|
-| `Dockerfile.gateway` | `python:3.13-slim` | `services/gateway.py`, `guardrails.py` (input, output, rate) | `fastapi`, `uvicorn`, `httpx`, `pydantic` |
-| `Dockerfile.agent-core` | `python:3.13-slim` | `services/orchestrator.py`, `mas_langgraph.py`, `hitl.py`, `guardrails.py` (tool), `trajectory_logger.py`, `observability.py`, `tools_legacy.py`, `evals.py`, `red_team.py` | `langgraph`, `langgraph-checkpoint-sqlite`, `langchain`, `langchain-mcp-adapters`, `fastapi`, `uvicorn`, `httpx` |
-| `Dockerfile.travel-mcp` | `python:3.13-slim` | `mcp_server.py`, `tools_legacy.py` | `mcp>=1.20,<2`, `chromadb`, `pydantic` |
+| gateway | `python:3.13-slim` (тег; digest при здачі) | `gateway/app.py`, `guardrails.py` | `fastapi`, `uvicorn`, `httpx`, `pydantic` |
+| orchestrator | те саме | `orchestrator/app.py`, `mas_langgraph.py`, `hitl.py`, `guardrails.py`, `trajectory_logger.py`, `observability.py`, `tools_legacy.py` | `langgraph`, `langgraph-checkpoint-sqlite`, `aiosqlite`, `langchain`, `langchain-core`, `langchain-openai`, `langchain-google-genai`, `langchain-mcp-adapters`, `langsmith`, `pydantic`, `fastapi`, `uvicorn`, `httpx` |
+| mcp-travel | те саме | `mcp_server.py`, `tools_legacy.py` | `mcp>=1.20,<2`, `chromadb`, `pydantic` |
+| eval-runner | те саме | `eval-runner/run.py`, `evals.py`, `red_team.py`, `observability.py` | `httpx`, `pydantic`, `langsmith` |
+| crew-agents (W2b) | те саме | `crew-agents/app.py`, `crew-agents/crew_researcher.py` | `crewai==1.15.54`, `crewai-tools[mcp]`, `fastapi`, `uvicorn`, `httpx` |
 
-**Обов'язкова умова.** `tools_legacy.py` імпортує `chromadb` лише всередині функції RAG (лінивий імпорт). Тоді `agent-core` не тягне Chroma, а `calculate` працює без неї.
+**Обов'язкова умова.** `tools_legacy.py` імпортує `chromadb` лише всередині функції RAG (лінивий імпорт). Тоді образ orchestrator не тягне Chroma, а `calculate` працює без неї. Перевірка — K-VER-11.
 
-**Контекст збірки** — корінь репозиторію: `build: { context: .., dockerfile: deploy/Dockerfile.<name> }` у `compose.yaml`.
+**`.dockerignore` (корінь):** `.env`, `.env.*`, `.git`, `.venv`, `__pycache__`, `artifacts/`, `runtime/`, `chroma_db/`, `*.db`, `docs/`, `*.zip`.
 
-**`.dockerignore` (корінь):** `.env`, `.venv/`, `__pycache__/`, `artifacts/`, `runtime/`, `chroma_db/`, `*.db`, `docs/`, `.git/`.
-
-Python 3.13: з 3.15 не встановлюється `onnxruntime` (ДЗ1). Базовий образ — `python:3.13-slim` з тегом, а при здачі фіксуємо digest.
+Python 3.13: з 3.15 не встановлюється `onnxruntime` (ДЗ1). Базовий образ — `python:3.13-slim` з тегом; при здачі фіксуємо digest (SEC-12). Завантаження образу потребує дозволу (Q-11).
 
 ## 5. Мережі і томи
 
 | Ресурс | Тип | Опис |
 |---|---|---|
-| `edge` | мережа (bridge) | клієнт ↔ gateway |
-| `internal` | мережа з `internal: true` | gateway, orchestrator, travel-mcp, eval-runner; без прямого виходу назовні |
-| `agent-state` | bind `./runtime/state` | `agent_state.db` (checkpoints) |
-| `kb-data` | bind `./runtime/kb` | ChromaDB (каталог `chroma_db`) |
-| `artifacts` | bind `./artifacts` | `trajectory.json`, `approval_log`, `eval_results.json`, `red_team_results.json`, вивід тестів |
+| `edge` | bridge | клієнт ↔ gateway; порт прив'язано до `127.0.0.1` |
+| `internal` | bridge, `internal: true` | gateway, orchestrator, mcp-travel, eval-runner, crew-agents; без прямого виходу назовні |
+| `egress` | bridge | orchestrator і crew-agents: вихід HTTPS до LLM-провайдера і LangSmith (TB-4). Решта сервісів `egress` не мають |
+| `agent-state` | named volume | `agent_state.db` (checkpoints) → `/data/state` |
+| `kb-data` | named volume | ChromaDB → `/data/chroma_db` |
+| `artifacts` | named volume | `trajectory.json`, `approval_log`, `eval_results.json`, `red_team_results.json`, вивід тестів → `/data/artifacts` |
 
-**Для здачі (T-604).** `runtime/state/agent_state.db` копіюємо в корінь як `agent_state.db`; `runtime/kb/` — як `chroma_db/`; `artifacts/` — як є. Якщо Kiri не підтримує bind-монтування, переходимо на іменовані томи і забираємо файли через `docker cp` (RSK-01). Право запису для UID 10001 у `runtime/` перевіряємо в K-VER-08.
+**Чому іменовані томи, а не bind-монти (D-18, AD-10).** Bind-монти з UID 10001 поводяться по-різному в Docker Desktop, Podman rootless і Kiri (RSK-13). Іменовані томи однакові у всіх трьох. Результати для здачі копіюємо з томів (§7, T-604).
+
+**Чому `egress` окремо.** `internal: true` блокує вихід назовні, а orchestrator має викликати LLM і LangSmith. Тому лише orchestrator і crew-agents мають другу мережу з виходом; решта лишається в `internal`.
 
 ## 6. Конфігурація
 
-Значення беруться з `.env` через `env_file` кожного сервісу. В образи нічого не вбудовується. Нижче лише імена змінних.
+Значення беруться з `.env` через `env_file` у `compose.yaml` (з `required: false`). В образи нічого не вбудовується. Внутрішні адреси й шляхи (`*_URL`, `*_PATH`, `CHROMA_PATH`) задаються в `compose.yaml`, а не в `.env`. Нижче — імена змінних; шаблон значень — `.env.example`.
 
-| Сервіс | Змінні |
-|---|---|
-| gateway | `GATEWAY_API_KEYS`, `SERVICE_TOKEN`, `ORCHESTRATOR_URL=http://orchestrator:8100`, `RATE_LIMIT_MAX=30`, `RATE_LIMIT_WINDOW_SEC=60`, `MAX_MESSAGE_CHARS=5000` |
-| orchestrator | `SERVICE_TOKEN`; `LLM_PROVIDER` (`opencode-go` або `gemini`); для `opencode-go`: `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL=claude-haiku-5-5`; для `gemini`: `GOOGLE_API_KEY` (або `GEMINI_API_KEY`); `OPENCODE_CA_BUNDLE` (за потреби); `MCP_URL=http://travel-mcp:8200/mcp`; `AGENT_DB_PATH=/data/state/agent_state.db`; `TRAJECTORY_PATH=/data/artifacts/trajectory.json`; `OBSERVABILITY` (`langsmith` або `none`); `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT=hw3-travel-mas`; `MAX_STEPS=10`, `TIMEOUT_SEC=120`, `MAX_REPEATS=3`, `MAX_PLAN_STEPS=5`, `RECURSION_LIMIT=60` |
-| travel-mcp | `SERVICE_TOKEN`, `CHROMA_PATH=/data/chroma_db` |
-| eval-runner | `GATEWAY_URL=http://gateway:8000`, `EVAL_API_KEY`, `ARTIFACTS_DIR=/data/artifacts` |
+| Сервіс | Змінні з `.env` | Задаються в `compose.yaml` |
+|---|---|---|
+| gateway | `GATEWAY_API_KEYS`, `SERVICE_TOKEN`, `RATE_LIMIT_MAX=30`, `RATE_LIMIT_WINDOW_SEC=60`, `MAX_MESSAGE_CHARS=5000` | `ORCHESTRATOR_URL=http://orchestrator:8100` |
+| orchestrator | `SERVICE_TOKEN`; `LLM_PROVIDER` (`opencode-go` або `gemini`); для `opencode-go`: `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL=claude-haiku-5-5`, `OPENCODE_CA_BUNDLE` (за потреби); для `gemini`: `GOOGLE_API_KEY` (або `GEMINI_API_KEY`), `GEMINI_MODEL=gemini-2.5-flash`; `OBSERVABILITY` (`langsmith` або `none`), `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT=hw3-travel-mas`; `MAX_STEPS=10`, `TIMEOUT_SEC=120`, `MAX_REPEATS=3`, `MAX_PLAN_STEPS=5`, `RECURSION_LIMIT=60` | `MCP_URL=http://mcp-travel:8200/mcp`, `AGENT_DB_PATH=/data/state/agent_state.db`, `TRAJECTORY_PATH=/data/artifacts/trajectory.json`, `CREW_URL=http://crew-agents:8300` (W2b) |
+| mcp-travel | `SERVICE_TOKEN` | `CHROMA_PATH=/data/chroma_db` |
+| eval-runner | `EVAL_API_KEY` | `GATEWAY_URL=http://gateway:8000`, `ARTIFACTS_DIR=/data/artifacts` |
+| crew-agents (W2b) | `SERVICE_TOKEN`, `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL`, `OPENCODE_CA_BUNDLE` (за потреби) | `MCP_URL=http://mcp-travel:8200/mcp` |
 
-**Імена змінних LLM.** `LLM_PROVIDER`, `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL`, `OPENCODE_CA_BUNDLE`, `GOOGLE_API_KEY` / `GEMINI_API_KEY` взято з коду ДЗ1 і ДЗ2. У ДЗ2 значення `OPENCODE_GO_MODEL` за замовчуванням інше (`glm-5.3-flash`), тому його задаємо явно. Імена `LANGSMITH_*` — з Експертного завдання ТЗ.
+**Імена змінних LLM.** `LLM_PROVIDER`, `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL`, `OPENCODE_CA_BUNDLE`, `GOOGLE_API_KEY`, `GEMINI_MODEL` взято з коду ДЗ1 і ДЗ2. Значення `OPENCODE_GO_MODEL` за замовчуванням у ДЗ — `glm-5.3-flash` (`Homeworks/01/agent.py:144`, `Homeworks/02/hw2_plan_execute/plan_execute.py:173`). Тут задаємо явно `claude-haiku-5-5`. Імена `LANGSMITH_*` — з Експертного рівня ТЗ.
 
-**`.env.example`.** Поточний файл у корені містить змінні від попереднього проєкту (`POSTGRES_*`, `ORDERHUB_*`, `PORTAL_*`, `LANGFUSE_*`). Його замінюємо на шаблон цього проєкту (T-004, RSK-10).
+**`.env.example`.** Файл у корені замінено на шаблон цього проєкту: без значень, без змінних OrderHub. Старий `.env` у корені не читаємо і не використовуємо (Q-18, RSK-10).
 
-**Корпоративний TLS-проксі (RSK-03).** У ДЗ1 і ДЗ2 виклики до OpenCode Go проходили через перехоплення TLS. Тому для orchestrator треба змонтувати CA-бандл як файл лише для читання і вказати його в `OPENCODE_CA_BUNDLE`. Файл не лежить у репозиторії.
+**Корпоративний TLS-проксі (RSK-03).** ДЗ1 має тест на `OPENCODE_CA_BUNDLE` (`Homeworks/01/test_safety.py`). Якщо проксі є в мережі, в контейнері CA-файл монтуємо лише для читання і вказуємо в `OPENCODE_CA_BUNDLE`. Файл не лежить у репозиторії.
 
 ## 7. Команди запуску
 
-Виконуються з кореня проєкту. Синтаксис `kiri compose` звіряємо з `kiri compose --help` (K-VER-01). Якщо потрібної підкоманди немає, той самий файл запускаємо через `docker compose` (Docker-сумісність, RSK-01).
+Виконуються з кореня проєкту. Команди `kiri compose` і `docker compose` на цій машині чекають Q-11; `podman compose` працює вже зараз.
 
 ```bash
-cp .env.example .env                                   # один раз; заповнити ключі
-kiri compose -f deploy/compose.yaml up -d --build      # збірка і запуск трьох сервісів
-kiri compose -f deploy/compose.yaml ps                 # стан сервісів
-curl -s http://localhost:8000/healthz                  # перевірка gateway
+cp .env.example .env                              # один раз; заповнити ключі (файл не комітити)
+kiri compose up -d --build                        # Kiri (потребує плагіна docker compose, Q-11)
+docker compose up -d --build                      # Docker (так само, Q-11)
+podman compose up -d --build                      # Podman
 ```
 
 ```bash
-# демо-запит (ключ з GATEWAY_API_KEYS)
-curl -s -X POST http://localhost:8000/v1/sessions/demo-1/messages \
+curl -s http://127.0.0.1:8000/healthz             # перевірка gateway
+curl -s -X POST http://127.0.0.1:8000/v1/sessions/demo-1/messages \
   -H "X-API-Key: $GATEWAY_KEY" -H "Content-Type: application/json" \
   -d '{"message": "Яка погода в Парижі на 2 дні?"}'
 ```
 
 ```bash
-# прогони evals і red-team (профіль jobs)
-kiri compose -f deploy/compose.yaml --profile jobs run --rm eval-runner
-# зупинка
-kiri compose -f deploy/compose.yaml down
+docker compose --profile jobs run --rm eval-runner   # прогони evals і red-team (профіль jobs)
+docker compose down                                  # зупинка
 ```
+
+Вивантаження для здачі (T-604): `docker compose cp orchestrator:/data/artifacts ./artifacts` і `docker compose cp orchestrator:/data/state/agent_state.db ./agent_state.db`. Ці команди перевіряємо в K-VER-14.
 
 ## 8. Перевірки K-VER
 
-Кожна перевірка має записаний результат у цьому розділі після першого запуску (T-506).
+Результат кожної перевірки записуємо в §11 після першого запуску (T-506). У командах `<рушій>` — `kiri`, `docker` або `podman`.
 
 | ID | Перевірка | Спосіб | Очікування |
 |---|---|---|---|
-| K-VER-01 | Сервіси піднімаються | `kiri compose -f deploy/compose.yaml ps` | gateway, orchestrator, travel-mcp — healthy; записати схему імен `*.kiri.localhost` |
-| K-VER-02 | Внутрішні порти недоступні з хоста | `curl localhost:8100`, `curl localhost:8200` | connection refused |
-| K-VER-03 | Gateway відповідає | `curl localhost:8000/healthz` | 200 |
-| K-VER-04 | Non-root | `docker compose -f deploy/compose.yaml exec gateway id -u` | 10001 |
-| K-VER-05 | Файлова система лише для читання | `docker compose -f deploy/compose.yaml exec gateway touch /x` | Permission denied |
-| K-VER-06 | Capabilities скинуто | `docker compose -f deploy/compose.yaml exec gateway grep Cap /proc/1/status` | `CapEff: 0000000000000000` |
+| K-VER-01 | Сервіси піднімаються; схема імен | `<рушій> compose ps` | gateway, orchestrator, mcp-travel — healthy; записати схему `*.kiri.local` |
+| K-VER-02 | Внутрішні порти недоступні з хоста | `curl http://127.0.0.1:8100`, `curl http://127.0.0.1:8200` | connection refused |
+| K-VER-03 | Gateway відповідає | `curl http://127.0.0.1:8000/healthz` | 200 |
+| K-VER-04 | Non-root | `<рушій> compose exec gateway id -u` | 10001 |
+| K-VER-05 | Файлова система лише для читання | `<рушій> compose exec gateway touch /x` | Permission denied |
+| K-VER-06 | Capabilities скинуто | `<рушій> compose exec gateway grep Cap /proc/1/status` | `CapEff: 0000000000000000` |
 | K-VER-07 | Автентифікація | POST `/v1/sessions/{id}/messages` без `X-API-Key` | 401 |
-| K-VER-08 | Smoke-запит і запис стану | POST з погодою (див. §7) | 200, `status: completed`, `tools_called` містить `get_weather`; з'являється `runtime/state/agent_state.db` |
+| K-VER-08 | Smoke-запит і стан | POST з погодою (§7) | 200, `status: completed`, `tools_called` містить `get_weather`; у томі `agent-state` є `agent_state.db` |
 | K-VER-09 | HITL у контейнерах | POST з бронюванням → `awaiting_approval`; POST `/v1/sessions/{id}/approval` з approve | 200, `status: completed`; запис у `approval_log` |
-| K-VER-10 | Рестарт оркестратора зберігає очікування (T-507) | `docker compose -f deploy/compose.yaml kill orchestrator`, `up -d`, GET `/v1/sessions/{id}` | `awaiting_approval` з тим самим `pending_approval` |
-| K-VER-11 | Образи мають мінімум залежностей | `docker compose -f deploy/compose.yaml exec gateway pip list` | немає `langgraph`, `chromadb` |
-| K-VER-12 | Скан образів | скан Trivy (плагін Kiri) для кожного з трьох образів | звіт збережено в `artifacts/` |
+| K-VER-10 | Рестарт orchestrator зберігає очікування (T-507) | `<рушій> compose kill orchestrator`, `up -d`, GET `/v1/sessions/{id}` | `awaiting_approval` з тим самим `pending_approval` |
+| K-VER-11 | Образи мають мінімум залежностей | `<рушій> compose exec gateway pip list`; `... exec orchestrator pip list` | у gateway немає `langgraph`; в orchestrator немає `chromadb` |
+| K-VER-12 | Скан образів | `kiri scan --json <образ>` для кожного образу | звіт збережено в `artifacts/scan/` (на хості) |
+| K-VER-13 | Одна опція — одна поведінка на кожному рушії | `config` і `up` у Kiri, Docker, Podman | результат записано в §11; відхилення — у RES (SECURITY §8) |
+| K-VER-14 | Іменовані томи доступні для запису UID 10001; вивантаження (§7) працює | `<рушій> compose exec orchestrator touch /data/state/x` | успіх; файли з томів копіюються |
+| K-VER-15 | Внутрішній ендпоінт відхиляє запит без `Bearer` (SERVICE_TOKEN, TB-2) | `<рушій> compose exec gateway python -c "import httpx;print(httpx.post('http://orchestrator:8100/internal/v1/threads/t/messages',json={'message':'x'}).status_code)"` | `401` |
 
-Якщо Kiri не підтримує окрему опцію compose (`read_only`, `cap_drop`, `internal`, `profiles`, bind-монтування), фіксуємо відхилення в цьому розділі і додаємо запис у RES (SECURITY §8).
+## 9. Ризики рушіїв і план Б
 
-## 9. Ризики Kiri і план B
+- **Beta (RSK-01, RES-06).** Kiri Runtime 0.3.3 — beta. Версію фіксуємо в README і повторюємо K-VER після кожного оновлення.
+- **Плагін `docker compose` (RSK-12).** Без нього `kiri compose` і `docker compose` не працюють на цій машині. Рішення — Q-11 (симлінк плагіна в `~/.docker/cli-plugins/`).
+- **План Б.** `podman compose` з тим самим `compose.yaml` (працює вже зараз). Docker Desktop зараз не запущено; якщо знадобиться, потрібен окремий запуск.
+- **Kubernetes (`kiri k8s`)** не є частиною здачі.
 
-- **Beta і alpha (RSK-01, RES-06).** Зміни можуть ламати поведінку. Ризик зменшуємо фіксацією версії Kiri в README і повторним прогоном K-VER після оновлення.
-- **План B.** Той самий `deploy/compose.yaml` у Docker Desktop або OrbStack. Команди `docker compose` замість `kiri compose`. K-VER повторюємо.
-- **Kiri Linux і k3s** не є частиною здачі. Їх можна показати як опцію, але без обіцянок щодо продакшну.
+## 10. Публікація
 
-## 10. Публікація через `kiri share`
+`kiri share` не використовуємо (рішення користувача 2026-12-22, USR-14). Порт gateway прив'язано до `127.0.0.1` (SEC-11). Публікація назовні поза межами проєкту (RES-11).
 
-- `kiri share 8000` дає публічне HTTPS-посилання лише на gateway.
-- Оркестратор і MCP ніколи не публікуються (SEC-11).
-- Eval-runner, `.env` і дані томів не публікуються.
-- Вмикається лише за рішенням людини (OP-H07). Час, посилання і момент зупинки записуються в OPERATIONS §6.
+## 11. Перевірено на цій машині (2026-12-22)
+
+| Перевірка | Команда | Результат |
+|---|---|---|
+| Kiri готовий | `kiri doctor` | engine 0.3.3; контекст `kiri`; `*.kiri.local` — ok |
+| Команди Kiri | `kiri --help` | є `compose`, `scan` (Grype), `share` (не використовуємо), `k8s` (не використовуємо) |
+| `kiri compose` | `kiri compose version` | `docker: unknown command: docker compose`: плагін відсутній (Q-11) |
+| Чернетка compose (синтаксис) | `docker-compose -f <чернетка> config -q` (v5.8.1) | rc=0 |
+| Чернетка compose (Podman) | `podman compose -f <чернетка> config -q` (провайдер docker-compose) | rc=0 |
+| Docker Desktop | `docker --context desktop-linux info` | не запущено (сокет відсутній) |
+| Podman | `docker --context podman info` | відповідає (engine 6.1.4) |
+| Базовий образ `python:3.13-slim` | `docker images` у контекстах `kiri` і `podman` | немає локально; завантаження потребує дозволу (Q-11) |
+| Python | `~/.pyenv/shims/python3.13 --version` | 3.13.11 |
+| Резолв ядра (uv, Python 3.13) | `uv pip compile` для набору core | без конфліктів: langgraph 1.3.5, langchain 1.7.1, langchain-core 1.9.6, langchain-mcp-adapters 0.3.2, langchain-openai 1.8.11, mcp 1.30.0, chromadb 1.5.9, langsmith 0.18.2, langgraph-checkpoint-sqlite 3.2.0, fastapi 0.168.4, pydantic 2.14.4 |
+| Резолв CrewAI (uv, Python 3.13) | `uv pip compile` для crewai і crewai-tools[mcp] | crewai 1.15.54, crewai-tools 1.15.54, mcp 1.30.0, openai 2.54.0, pydantic 2.14.4 |
+| Резолв разом | `uv pip compile` для всіх пакетів | 175 пінів, без конфліктів |
+| Збірка образів, запуск, K-VER | не виконано | чекає Q-11 і дозволу на завантаження образу |

@@ -1,0 +1,20 @@
+# Контекст збірки = корінь репозиторію. В образи не потрапляє:
+# секрети, git, документація, локальний стан, архіви.
+.git
+.env
+.env.*
+docs
+artifacts
+**/__pycache__
+**/*.pyc
+.venv
+venv
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.db
+chroma_db
+dist
+build
+*.zip
+.DS_Store

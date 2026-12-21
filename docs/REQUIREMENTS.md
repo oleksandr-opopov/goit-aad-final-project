@@ -1,10 +1,10 @@
 # Вимоги до проєкту: Фінальне ДЗ №3 (мультиагентна система, туризм)
 
-> Статус: чернетка, 2026-12-21; домен (Q-01) підтверджено 2026-12-22. Джерела: умови ДЗ №3 (5 завдань, 4 рівні + бонус), розділ «Зв'язок попередніх ДЗ», ДЗ1 (`Homeworks/01`), ДЗ2 (`Homeworks/02`), Practice/01, вимоги замовника (мікросервіси, протоколи, Kiri, набір документів).
+> Статус: чернетка, 2026-12-21; оновлено 2026-12-22. Домен (Q-01) підтверджено. Дедлайн (Q-02) і публікація (Q-06) — відповіді користувача. Нові вимоги користувача — USR-09…USR-19. Звірка покриття по рівнях і питання: [COVERAGE.md](COVERAGE.md). Джерела: умови ДЗ №3 (5 завдань, 4 рівні + бонус), розділ «Зв'язок попередніх ДЗ», ДЗ1 (`Homeworks/01`), ДЗ2 (`Homeworks/02`), Practice/01, вимоги замовника.
 
 ## 1. Мета
 
-Побудувати мультиагентну систему (MAS) у LangGraph із supervisor-патерном для домену **подорожей**. Підключити MCP-сервер, додати багаторівневі guardrails і HITL для бронювання, оцінити систему (evals, red-teaming, OWASP ASI) і розгорнути її як мікросервіси в контейнерах Kiri.
+Побудувати мультиагентну систему (MAS) у LangGraph із supervisor-патерном для домену **подорожей**. Підключити MCP-сервер, додати багаторівневі guardrails і HITL для бронювання, оцінити систему (evals, red-teaming, OWASP ASI) і розгорнути її як мікросервіси в контейнерах (Docker, Podman або Kiri).
 
 ## 2. Повторне використання з попередніх робіт
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Pydantic-tools з `field_validator`, відповідь `{status, data│error}` | ДЗ1 `tools.py`; ДЗ2 `tools.py` | `tools_legacy.py` → MCP-tools (`mcp_server.py`) |
 | Калькулятор без `eval` (`ast`) | ДЗ2 `tools.py` (`_eval_node`, `calculate`) | `tools_legacy.py`, LangChain-tool у `planner` і `general` |
-| Agentic RAG: ChromaDB, 10 документів, `search_knowledge` | ДЗ2 `knowledge.py` | `tools_legacy.py` → `travel-mcp` |
+| Agentic RAG: ChromaDB, 10 документів, `search_knowledge` | ДЗ2 `knowledge.py` | `tools_legacy.py` → `mcp-travel` |
 | Plan-and-Execute: planner → executor → replanner, `MAX_PLAN_STEPS=5` | ДЗ2 `plan_execute.py` | агент `planner` у `mas_langgraph.py` |
 | HITL: `interrupt`, approve/edit/reject, allow-list полів, `approval_log` | ДЗ2 `hitl.py` (`RISKY_TOOLS`, `EDITABLE_FIELDS`) | `hitl.py` |
 | ReAct-цикл, `SafetyConfig` (max_steps=10, timeout 120 с, max_repeats=3), `FinalAnswer`, fallback структурованої відповіді | ДЗ1 `safety.py`, `agent.py`; Practice/01 `react_agent.py` | агенти `booker`, `researcher`, `general` |
@@ -73,7 +73,7 @@
 |---|---|
 | GEN-01 | Python-репозиторій (або Jupyter/Colab). Python 3.13: з 3.15 не встановлюється onnxruntime (ДЗ1) |
 | GEN-02 | Код структуровано; коментарі українською |
-| GEN-03 | Root-артефакти з назвами ТЗ (§3.6) |
+| GEN-03 | Root-артефакти з назвами ТЗ (§3.6). Розміщення в монорепо — Q-07 (за замовчуванням: ядро в корені, сервіси у ``) |
 | GEN-04 | `requirements.txt` з фіксованими версіями (`pip freeze`) |
 | GEN-05 | `.env` не здається; у здачі шаблон `.env.example` без ключів |
 | GEN-06 | `README.md`: архітектура (діаграма або опис), опис MCP tools/resources/prompts, інструкція запуску, аналіз результатів |
@@ -87,7 +87,7 @@
 | Просунутий | `guardrails.py`, `hitl.py` | |
 | Експертний | `observability.py`, `evals.py`, `red_team.py`, `eval_results.json`, `red_team_results.json` | |
 | Бонус | `mas_crewai.py` | |
-| Поза ТЗ (вимога замовника) | `services/`, `deploy/`, `docs/` | мікросервіси, Kiri, документація |
+| Поза ТЗ (вимога замовника) | ``, `compose.yaml`, `docs/` | мікросервіси, контейнери, документація |
 
 Формат здачі: `HW3_<Прізвище>.zip` або посилання на GitHub/Colab. Архів без `.env`, `.venv`, `__pycache__`.
 
@@ -104,14 +104,25 @@
 
 | ID | Вимога | Де розкрито |
 |---|---|---|
-| USR-01 | Мікросервісний підхід до агентного застосунку | ARCHITECTURE.md, `services/` |
-| USR-02 | Протоколи між сервісами (REST, MCP, gRPC та інші), обґрунтований вибір | PROTOCOLS.md |
-| USR-03 | Контейнери на базі Kiri (runkiri.com) і їх опис | CONTAINERS.md, `deploy/` |
+| USR-01 | Мікросервісний підхід до агентного застосунку | ARCHITECTURE.md, `` |
+| USR-02 | Протоколи між сервісами (REST, MCP, gRPC та інші), обґрунтований вибір | PROTOCOLS.md; gRPC — Q-17 |
+| USR-03 | Контейнери, сумісні з Docker, Podman і Kiri, і їх опис | CONTAINERS.md, `compose.yaml` |
 | USR-04 | Набір документів у `docs/`: REQUIREMENTS, PLAN, DOMAIN, TASKS, ROLES, SECURITY, AGENTS, ARCHITECTURE, PROTOCOLS, CONTAINERS, OPERATIONS | `docs/` |
 | USR-05 | Позначити операції, які виконують агенти, і ті, що виконують люди, за умовами ТЗ | OPERATIONS.md |
 | USR-06 | Система опису використання ролей (людей і агентів) | ROLES.md |
 | USR-07 | Опис безпеки | SECURITY.md |
 | USR-08 | Обрані стратегії та ролі AI-агентів | AGENTS.md |
+| USR-09 | Монорепозиторій: головний проєкт із мікросервісами, кожен у своїй папці | `<назва>/`, ARCHITECTURE §10, AD-08 |
+| USR-10 | Частина агентів реалізована через CrewAI в основній системі (гібрид) | W2b (T-220…T-223), AGENTS §13, AD-12; Q-08 |
+| USR-11 | Спостережуваність і метрики через LangSmith («LaunchMesh», Q-14) для всіх дій | observability.py, OPERATIONS OP-S09, AD-11 |
+| USR-12 | Основний фреймворк — LangChain / LangGraph; власний провайдер LLM лише у виняткових випадках | PLAN D-02; COVERAGE §2 |
+| USR-13 | Мови: Python; інші мови лише якщо правила дозволяють і є виграш (Q-10) | PLAN D-22 |
+| USR-14 | Без публікації: `kiri share` не використовуємо, усе на власній машині | CONTAINERS §10; OPERATIONS OP-H07 (скасовано) |
+| USR-15 | Один Compose-файл для Docker, Podman або Kiri; перевірка на цій машині | CONTAINERS §1, §11; `compose.yaml` |
+| USR-16 | Git-репозиторій — перший крок | `.git` (коміт 326cc56); Q-16 |
+| USR-17 | Продакшн-система: чек-лист COVERAGE §5 (Q-12) | COVERAGE §5, SECURITY |
+| USR-18 | Дедлайн: 20 год сьогодні, поетапно; спершу система за всіма вимогами | PLAN §6; COVERAGE §6 |
+| USR-19 | OrderHub виключено; основа — поточний код (ДЗ1, ДЗ2, Practice/01) | `.env.example`, `docs/`; старий `.env` — Q-18 |
 
 ## 5. Нефункціональні вимоги
 
@@ -123,13 +134,17 @@
 | NFR-04 | Спостережуваність | `trajectory.json` з `agent_name` + trace у LangSmith |
 | NFR-05 | Безпека | SECURITY.md; PII не потрапляє у відповідь, журнал і траєкторію |
 | NFR-06 | Вартість | LLM через OpenCode Go або Gemini free tier; платні API лише за згодою |
-| NFR-07 | Портативність | Mac (Kiri Container Runtime) і Linux; Docker-сумісні образи |
+| NFR-07 | Портативність | macOS і Linux; Docker, Podman або Kiri; один `compose.yaml` (D-17) |
+| NFR-08 | Продакшн-рівень (новий) | чек-лист COVERAGE §5; частину пунктів винесено за межі курсу з описом у RES (SECURITY §8) |
 
 ## 6. Технічні обмеження (зафіксовані рішення)
 
-- MCP: `mcp>=1.20,<2` (гілка 1.x). FastMCP через `from mcp.server.fastmcp import FastMCP`. Причина: SDK 2.x прибирає fastmcp, `langchain-mcp-adapters` вимагає `mcp<2` (з пам'яті проєкту).
+- MCP: `mcp>=1.20,<2` (гілка 1.x). FastMCP через `from mcp.server.fastmcp import FastMCP`. Причина: SDK 2.x прибирає fastmcp, `langchain-mcp-adapters` вимагає `mcp<2`.
 - LangGraph `>=1.1`, LangChain `>=1.0`, `langchain-mcp-adapters >=0.2`, `langgraph-checkpoint-sqlite`, `chromadb`, `pydantic >=2.10`.
+- Checkpointer: клас `AsyncSqliteSaver` (сімейство SqliteSaver з B1.3); причина в ARCHITECTURE AD-09.
+- LLM-пакети: `langchain-openai` (OpenCode Go через `ChatOpenAI`), `langchain-google-genai` (Gemini), `aiosqlite` (для `AsyncSqliteSaver`). Імена пакетів і змінних перевірено у ДЗ1 і ДЗ2.
 - Для мікросервісів додатково: `fastapi`, `uvicorn`, `httpx`.
+- CrewAI (W2b): `crewai==1.15.54`, `crewai-tools[mcp]`; резолв сумісний з ядром (`mcp 1.30.0`, `pydantic 2.14.4`).
 - LLM: основний OpenCode Go `claude-haiku-5-5`, запасний Gemini `gemini-2.5-flash` (PLAN D-02).
 - Коментарі в коді українською; ідентифікатори англійською.
 
@@ -138,8 +153,22 @@
 | # | Питання | Поточне припущення |
 |---|---|---|
 | Q-01 | Домен: туризм (ДЗ1 + ДЗ2) чи OrderHub з пам'яті проєкту | **Закрито: туризм** (підтверджено користувачем 2026-12-22). Код і docs OrderHub у папці FinalProject відсутні |
-| Q-02 | Дедлайн здачі | Невідомий: в умові «до встановленого дедлайну» |
-| Q-03 | Структура `docs/` за `Report.md` (з попередніх хвиль) | `Report.md` у папці немає; назви файлів взято із запиту |
-| Q-04 | LangSmith чи Langfuse | LangSmith (хмара, без контейнера); Langfuse self-hosted як опція |
-| Q-05 | Бонус (CrewAI) обов'язковий? | Ні, останнім етапом |
-| Q-06 | Чи публікувати gateway через `kiri share` | Ні; лише gateway і лише за окремим рішенням (OP-H07) |
+| Q-02 | Дедлайн здачі | **Закрито:** сьогодні, 20 год на все, поетапно (відповідь користувача 2026-12-22); етапи — PLAN §6 |
+| Q-03 | Структура `docs/` за `Report.md` (з попередніх хвиль) | `Report.md` у папці немає; назви файлів взято із запиту. Не блокує |
+| Q-04 | LangSmith чи Langfuse | **LangSmith** (відповідь користувача «LaunchMesh», інтерпретовано так). Підтвердити: Q-14 |
+| Q-05 | Бонус (CrewAI) обов'язковий? | Бонус BN2 — опційний (Етап B, Q-09). CrewAI-агенти в основній системі — вимога USR-10 (Q-08) |
+| Q-06 | Чи публікувати gateway через `kiri share` | **Закрито: ні** (відповідь користувача 2026-12-22). OP-H07 скасовано |
+| Q-07 | Розміщення ТЗ-артефактів у монорепо (GEN-03, USR-09) | **Закрито 2026-12-22:** підпроєкти в корені, ТЗ-еталон у корені. [TZ §1, §3](TZ.md) |
+| Q-08 | Які агенти на CrewAI (USR-10) | **Закрито:** кілька крю CrewAI (пошук, верифікація, оцінка відгуку); оркестрація в LangGraph. [TZ §5](TZ.md) |
+| Q-09 | Повний BN2 (`mas_crewai.py`) — робити чи ні | **Закрито:** BN2 після Етапу A і верифікації. [TZ §13](TZ.md) |
+| Q-10 | Мови: лише Python чи Rust-шлюз (USR-13) | **Закрито:** Python — ядро; Rust — мікросервіси; PostgreSQL — записи; ChromaDB — векторний пошук в окремому інстансі. [TZ §3](TZ.md) |
+| Q-11 | Дозволи для перевірки контейнерів на цій машині (симлінк плагіна compose; завантаження `python:3.13-slim`) | **Закрито (дозволено):** плагін compose підключено; завантажено python, postgres, nats; chromadb і rust не завантажено — місце у VM Podman. [TZ §11](TZ.md) |
+| Q-12 | Визначення «продакшн» (NFR-08) | **Закрито:** продакшн = тести + архітектура + перевірка вимог; документація окремим етапом. [TZ §12](TZ.md) |
+| Q-13 | Бюджет 20 год: Етап A = 19.1 год, буфер 0.9 год | **Закрито:** Етап A з паралельними кластерами; jobs і профілювання відкладено; LangSmith обов'язковий. [TZ §13](TZ.md) |
+| Q-14 | «LaunchMesh» = LangSmith? Акаунт і ключ створює користувач | **Закрито:** LangSmith за документацією скрізь; API-ключ студент додасть пізніше. [TZ §1](TZ.md) |
+| Q-15 | Handoff для EVAL-04: між ходами одного потоку чи всередині ходу | **Закрито:** handoff між ходами одного thread (SC-04). [TZ §1](TZ.md) |
+| Q-16 | Git: автор коміту 326cc56 (глобальна робоча адреса) і гілка | **Закрито:** локальні коміти, без push; автор без змін. |
+| Q-17 | gRPC поза проєктом (USR-02) | **Закрито:** gRPC не використовуємо; події через NATS JetStream. [TZ §8–§9](TZ.md) |
+| Q-18 | Старий `.env` у корені з OrderHub (не читали) | **Закрито:** `.env` пересоздано; ключі OpenCode і Google з `Homeworks/02` перевірено (HTTP 200); старий `.env` вилучено з проєкту. [TZ §1](TZ.md) |
+
+Варіанти і рекомендації для Q-07…Q-18 — у [COVERAGE.md](COVERAGE.md) §4.

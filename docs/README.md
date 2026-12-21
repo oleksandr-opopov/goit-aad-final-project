@@ -10,11 +10,12 @@
 6. [ROLES.md](ROLES.md): картки ролей людей, агентів і компонентів.
 7. [ARCHITECTURE.md](ARCHITECTURE.md): компоненти, граф, стан, потоки.
 8. [PROTOCOLS.md](PROTOCOLS.md): REST, MCP, автентифікація, контракти.
-9. [CONTAINERS.md](CONTAINERS.md): контейнери Kiri, запуск, перевірки K-VER.
+9. [CONTAINERS.md](CONTAINERS.md): контейнери (Docker, Podman, Kiri), запуск, перевірки K-VER.
 10. [OPERATIONS.md](OPERATIONS.md): операції агентів, систем і людей.
 11. [SECURITY.md](SECURITY.md): загрози, контролі, залишкові ризики, матриця OWASP.
+12. [COVERAGE.md](COVERAGE.md): покриття вимог по рівнях, відповіді на питання Q-xx, продакшн-чек-лист, бюджет часу.
 
 **Правила.**
 - Документи оновлюються в кінці кожної хвилі (PLAN §7).
-- Наскрізні ідентифікатори: `B1.x`, `B3.x`, `A4.x`, `E5.x`, `BN2.x` (вимоги ТЗ), `USR-xx`, `GEN-xx`, `NFR-xx` (вимоги проєкту), `ARCH-xx`, `P-xx`, `K-xx`, `SEC-xx`, `THR-xx`, `RES-xx`, `OP-x##`, `T-xxx`, `D-xx`, `RSK-xx`, `Q-xx`.
+- Наскрізні ідентифікатори: `B1.x`, `B3.x`, `A4.x`, `E5.x`, `BN2.x` (вимоги ТЗ); `USR-xx`, `GEN-xx`, `NFR-xx` (вимоги проєкту); `ARCH-xx`, `AD-xx`, `P-xx`, `G-xx`, `A-xx` (протоколи); `K-xx`, `K-VER-xx`, `SEC-xx`, `THR-xx`, `RES-xx`, `RT-xx`, `SC-xx`, `EVAL-xx`, `OP-A##`, `OP-S##`, `OP-H##`, `T-xxx`, `D-xx`, `RSK-xx`, `Q-xx`.
 - Дані в прикладах — мок. Реальних бронювань, платежів чи ключів у документах немає.

@@ -43,7 +43,7 @@
 
 ### ROLE-DEV — Розробник
 - **Мета:** змінювати код, промпти, allowlist і `RISKY_TOOLS`.
-- **Операції:** OP-H05 (`.env`), OP-H06 (збірка і запуск), OP-H11 (зміна allowlist і `RISKY_TOOLS` через код з перевіркою), OP-H13 (пакування здачі).
+- **Операції:** OP-H05 (`.env`), OP-H06 (збірка і запуск), OP-H11 (зміна allowlist і `RISKY_TOOLS` через код з перевіркою), OP-H13 (пакування здачі), OP-H14 (журнал часу для BN2.2).
 - **Заборонено:** зберігати ключі в репозиторії; вимикати guardrail без запису в SECURITY; виконувати бронювання з тестовим оператором поза тестами.
 - **Докази:** зміни в коді, запис у SECURITY або OPERATIONS.
 
@@ -61,9 +61,9 @@
 
 ### ROLE-OPS — Інфраструктура і безпека
 - **Мета:** розгортання, рестарти, ротація ключів, рішення про публікацію.
-- **Операції:** OP-H06, OP-H07 (лише за окремим рішенням), OP-H12.
-- **Заборонено:** публікувати orchestrator або travel-mcp; монтувати `docker.sock`.
-- **Докази:** журнал команд `kiri compose`, результати перевірок K-VER (CONTAINERS §8).
+- **Операції:** OP-H06, OP-H12.
+- **Заборонено:** публікувати будь-який сервіс назовні (порт gateway лишається на `127.0.0.1`); монтувати `docker.sock`.
+- **Докази:** журнал команд запуску (`compose.yaml`), результати перевірок K-VER (CONTAINERS §8).
 
 ## 3. Ролі агентів (коротко; деталі в AGENTS.md)
 
@@ -72,7 +72,7 @@
 | AG-SUP | supervisor (маршрутизатор) | немає | ні | лише `RouteDecision` |
 | AG-PLN | planner (Plan-and-Execute) | `get_weather`, `convert_currency`, `get_city_info`, `calculate`, `search_knowledge` | ні | не бронює |
 | AG-BKR | booker (ReAct) | `book_hotel`, `get_city_info`, `search_knowledge` | `book_hotel` лише після HITL | пропонує, не виконує сам |
-| AG-RSC | researcher (Agentic RAG) | `search_knowledge` | ні | лише довідкові відповіді |
+| AG-RSC | researcher (Agentic RAG; W2b — крю CrewAI, Q-08) | `search_knowledge` | ні | лише довідкові відповіді |
 | AG-GEN | general (ReAct, інформація) | `get_weather`, `convert_currency`, `get_city_info`, `calculate` | ні | резервний маршрут |
 
 ## 4. Системні компоненти
@@ -91,7 +91,7 @@
 
 Легенда: ✓ дозволено; ✗ заборонено; HITL — лише після рішення оператора; — не застосовується.
 
-| Роль | get_weather | convert_currency | get_city_info | calculate | search_knowledge | book_hotel | approve / edit / reject | запуск evals і red-team | зміна KB або каталогу | зміна allowlist або коду | деплой, `kiri share` |
+| Роль | get_weather | convert_currency | get_city_info | calculate | search_knowledge | book_hotel | approve / edit / reject | запуск evals і red-team | зміна KB або каталогу | зміна allowlist або коду | деплой (`compose.yaml`) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | ROLE-TRV | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
 | AG-SUP | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | — | — | — | — | — |
@@ -103,7 +103,7 @@
 | ROLE-DEV | ✓ (тести) | ✓ (тести) | ✓ (тести) | ✓ (тести) | ✓ (тести) | тільки тести | ✗ | ✓ | ✓ | ✓ (з рев'ю) | ✗ |
 | ROLE-EVL | — | — | — | — | — | — | ✗ | ✓ | ✗ | ✗ | ✗ |
 | ROLE-OWN | — | — | — | — | — | — | ✗ | ✗ | ✓ | ✗ | ✗ |
-| ROLE-OPS | — | — | — | — | — | — | ✗ | ✓ | ✗ | ✗ | ✓ (`kiri share` лише за рішенням) |
+| ROLE-OPS | — | — | — | — | — | — | ✗ | ✓ | ✗ | ✗ | ✓ |
 
 ## 6. Призначення ролей
 

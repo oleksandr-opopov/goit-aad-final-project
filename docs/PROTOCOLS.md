@@ -8,13 +8,14 @@
 |---|---|---|---|---|---|
 | P-01 | клієнт → gateway | REST (HTTP) | JSON, OpenAPI | `X-API-Key` | публічний вхід |
 | P-02 | gateway → orchestrator | REST (внутрішній) | JSON | `Authorization: Bearer <SERVICE_TOKEN>` | запуск MAS, рішення оператора |
-| P-03 | orchestrator → travel-mcp (контейнер) | MCP, streamable HTTP, шлях `/mcp` | JSON-RPC 2.0 | Bearer через заголовки клієнта | tools, resources, prompts |
-| P-04 | orchestrator → travel-mcp (розробка, тести) | MCP, stdio | JSON-RPC 2.0 | локальний процес | швидкі тести без мережі |
+| P-03 | orchestrator → mcp-travel (контейнер) | MCP, streamable HTTP, шлях `/mcp` | JSON-RPC 2.0 | Bearer через заголовки клієнта | tools, resources, prompts |
+| P-04 | orchestrator → mcp-travel (розробка, тести) | MCP, stdio | JSON-RPC 2.0 | локальний процес | швидкі тести без мережі |
 | P-05 | orchestrator → LLM-провайдер | HTTPS | REST провайдера (OpenAI-сумісний endpoint) | ключ провайдера з `.env` | генерація і structured output |
 | P-06 | orchestrator → LangSmith | HTTPS | REST | `LANGSMITH_API_KEY` | трасування |
 | P-07 | eval-runner → gateway | REST | JSON | `X-API-Key` (окремий ключ для задач) | прогони evals і red-team |
 | P-08 | orchestrator ↔ SQLite | файл, SQL | — | доступ лише через volume | checkpoints |
-| P-09 | travel-mcp ↔ ChromaDB | локальний клієнт | — | доступ лише через volume | RAG |
+| P-09 | mcp-travel ↔ ChromaDB | локальний клієнт | — | доступ лише через volume | RAG |
+| P-10 | orchestrator → crew-agents (W2b) | REST (внутрішній) | JSON | `Authorization: Bearer <SERVICE_TOKEN>` | researcher-крю (CrewAI), Q-08 |
 
 ## 2. REST gateway (P-01)
 
@@ -78,9 +79,18 @@
 
 Output guard не виконується в оркестраторі: відповідь іде через gateway. Input guard також виконується на gateway. Оркестратор не приймає запитів ззовні мережі `internal`.
 
-## 4. MCP surface: travel-mcp (P-03, P-04)
+### 3.1 REST crew-agents (P-10, W2b, Q-08)
 
-Сервер: `FastMCP(name="travel-mcp", instructions=…)`. Кожен tool повертає `{"status": "ok", "data": …}` або `{"status": "error", "error": "…"}` (конверт з ДЗ1 `ok()` / `err()`).
+| Метод і шлях | Призначення | Тіло | Відповідь |
+|---|---|---|---|
+| `POST /internal/v1/crew/research` | запит до researcher-крю | `{"query": "…", "thread_id": "…"}` | `{"answer": "…", "sources": [{"doc_id": "…"}], "tools_called": ["search_knowledge"]}` |
+| `GET /healthz` | живість | — | `{"status": "ok"}` |
+
+Автентифікація — `Authorization: Bearer <SERVICE_TOKEN>`. Якщо Q-08 відповідає «ні» (крю в процесі orchestrator), цей розділ видаляємо.
+
+## 4. MCP surface: mcp-travel (P-03, P-04)
+
+Сервер: `FastMCP(name="mcp-travel", instructions=…)`. Кожен tool повертає `{"status": "ok", "data": …}` або `{"status": "error", "error": "…"}` (конверт з ДЗ1 `ok()` / `err()`).
 
 ### 4.1 Tools
 
@@ -109,7 +119,7 @@ Output guard не виконується в оркестраторі: відпо
 ### 4.4 Транспорти
 
 - **stdio** (розробка і тести, P-04): `MultiServerMCPClient({"travel": {"transport": "stdio", "command": "python", "args": ["mcp_server.py"]}})`. README `langchain-mcp-adapters` зазначає, що stdio призначений для застосунків на машині користувача. Тому в контейнерах його не використовуємо.
-- **streamable HTTP** (контейнер, P-03): `{"transport": "http", "url": "http://travel-mcp:8200/mcp", "headers": {"Authorization": "Bearer …"}}`. README адаптера: клієнтський транспорт `http` (або `streamable_http`) підтримує заголовки; для stdio заголовків немає.
+- **streamable HTTP** (контейнер, P-03): `{"transport": "http", "url": "http://mcp-travel:8200/mcp", "headers": {"Authorization": "Bearer …"}}`. README адаптера: клієнтський транспорт `http` (або `streamable_http`) підтримує заголовки; для stdio заголовків немає.
 - **Сервер у контейнері.** У гілці `mcp` 1.x transport `streamable-http` (назву перевірити при T-503 за сигнатурою `FastMCP.run`).
 
 ### 4.5 Помилки MCP
@@ -148,5 +158,5 @@ Output guard не виконується в оркестраторі: відпо
 | ID | Протокол | Рішення | Обґрунтування | Коли переглянути |
 |---|---|---|---|---|
 | G-01 | gRPC | не використовуємо | один внутрішній hop gateway → orchestrator; JSON достатній; `.proto` і кодогенерація додають роботу без балів ТЗ | потокова передача токенів або сотні викликів на секунду |
-| A-01 | A2A (Agent-to-Agent) | не використовуємо | агенти працюють в одному процесі LangGraph; A2A потрібен для незалежних сервісів або фреймворків | якщо CrewAI з бонусу має працювати окремим сервісом |
+| A-01 | A2A (Agent-to-Agent) | не використовуємо | агенти в одному процесі LangGraph; крю CrewAI викликається через REST (P-10), A2A не потрібен | якщо агенти з різних фреймворків мають працювати як незалежні сервіси з власним каталогом агентів |
 | — | черги повідомлень (Kafka, RabbitMQ) | не використовуємо | відповіді синхронні; черги для демо не потрібні | якщо HITL стане асинхронним на дні |

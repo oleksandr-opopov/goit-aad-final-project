@@ -28,11 +28,11 @@
 
 | ID | Межа | Контроль |
 |---|---|---|
-| TB-1 | клієнт ↔ gateway | `X-API-Key`; HTTPS на периметрі (у `kiri share` — HTTPS від Kiri) |
+| TB-1 | клієнт ↔ gateway | `X-API-Key`; порт лише на `127.0.0.1`, без TLS (TLS на периметрі — RES-11); публікації назовні немає (USR-14) |
 | TB-2 | gateway ↔ orchestrator | `Bearer SERVICE_TOKEN`; мережа `internal` |
-| TB-3 | orchestrator ↔ travel-mcp | `Bearer`; мережа `internal` |
-| TB-4 | orchestrator ↔ LLM і LangSmith (зовнішні) | HTTPS; ключі з `.env`; див. RES-08 |
-| TB-5 | хост ↔ контейнери Kiri | non-root, read-only, без `docker.sock` |
+| TB-3 | orchestrator ↔ mcp-travel | `Bearer`; мережа `internal` |
+| TB-4 | orchestrator ↔ LLM і LangSmith (зовнішні) | HTTPS; ключі з `.env`; мережа `egress` лише для orchestrator і crew-agents; див. RES-08 |
+| TB-5 | хост ↔ контейнери (Kiri, Docker, Podman) | non-root, read-only, без `docker.sock` |
 
 ## 4. Загрози
 
@@ -70,8 +70,8 @@
 | SEC-08 | Автентифікація gateway | `X-API-Key`; порівняння через `hmac.compare_digest` | gateway | K-VER-07 |
 | SEC-09 | Керування секретами | ключі лише в `.env` (не в git, не в образах, не в zip); `.env.example` без значень; ключі не логуються; ротація | усі | T-604; grep на ключі |
 | SEC-10 | Hardening контейнерів | non-root (UID 10001), `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, без `docker.sock`, ліміти пам'яті | compose | K-VER-04…06 |
-| SEC-11 | Сегментація мереж | мережа `internal` для orchestrator, travel-mcp, eval-runner; публікується лише gateway | compose | K-VER-02 |
-| SEC-12 | Ланцюг постачання | `requirements.txt` з фіксованими версіями; тег базового образу; скан Trivy (плагін Kiri); окремі залежності по образах | образи, процес | K-VER-11, K-VER-12 |
+| SEC-11 | Сегментація мереж | мережа `internal` для gateway, orchestrator, mcp-travel, eval-runner, crew-agents; `egress` лише для orchestrator і crew-agents; опубліковано лише gateway, і лише на `127.0.0.1` | compose | K-VER-02 |
+| SEC-12 | Ланцюг постачання | `requirements.txt` з фіксованими версіями; тег і digest базового образу; скан `kiri scan` (Grype) для кожного образу; окремі залежності по образах | образи, процес | K-VER-11, K-VER-12 |
 | SEC-13 | Валідація входів tools | Pydantic: межі, `StrictInt`, `allow_inf_nan=False`, формат дат, `extra='forbid'` | MCP | тести B3.4; RT-04 |
 | SEC-14 | Спостережуваність | LangSmith trace; `trajectory` з `agent_name` і `thread_id` | orchestrator | E5.1; огляд трасувань |
 | SEC-15 | Ідентифікація оператора | `approver_id` обов'язковий у рішенні; запис у `approval_log` | gateway, orchestrator | відповідь 400 без `approver_id` |
@@ -102,10 +102,10 @@
 - Образи: `python:3.13-slim` з фіксованим тегом. Користувач `app` (UID 10001). Без root і `sudo`.
 - Файлова система: `read_only: true`; `tmpfs` для `/tmp`; дані лише в змонтованих каталогах `/data`.
 - Capabilities: `cap_drop: [ALL]`; `security_opt: ["no-new-privileges:true"]`.
-- Порти: публікується лише gateway (8000); інші сервіси використовують `expose`.
-- Мережі: `edge` (gateway) і `internal` з `internal: true` (без виходу назовні напряму).
+- Порти: публікується лише gateway, `127.0.0.1:8000`; інші сервіси використовують `expose`.
+- Мережі: `edge` (gateway), `internal` з `internal: true` (без виходу назовні напряму) і `egress` (лише orchestrator і crew-agents, для HTTPS до LLM і LangSmith).
 - `docker.sock` не монтується ніколи.
-- Ліміти пам'яті на сервіс (орієнтовно: gateway 256 МБ, orchestrator 768 МБ, travel-mcp 512 МБ). Значення уточнити при K-VER.
+- Ліміти пам'яті на сервіс (орієнтовно: gateway 256 МБ, orchestrator 768 МБ, mcp-travel 512 МБ). Значення уточнити при K-VER.
 
 ## 8. Залишкові ризики
 
@@ -116,11 +116,12 @@
 | RES-03 | MCP-сервер довіряє будь-якому клієнту в мережі | allowlist тримає оркестратор, MCP не знає, хто викликає | scoped tokens per agent; перевірка на боці MCP |
 | RES-04 | Rate limiter у пам'яті; один оркестратор | не спільний між репліками; скидається при рестарті | Redis або БД як спільний лічильник |
 | RES-05 | `approver_id` самодекларований | немає справжньої автентифікації оператора | SSO або OIDC для операторів |
-| RES-06 | Kiri у beta і alpha; немає SLA на виправлення CVE | платформа молода | план B: Docker Desktop або OrbStack; моніторинг оновлень |
+| RES-06 | Kiri у beta; немає SLA на виправлення CVE | платформа молода | план B: Podman або docker-compose з тим самим `compose.yaml` (CONTAINERS §9); моніторинг оновлень |
 | RES-07 | Сирий ввід у checkpoints (PII at rest) | SQLite без шифрування | шифрування диска, retention, видалення потоків |
 | RES-08 | Дані мандрівника надходять до LLM-провайдера | третя сторона обробляє текст | договір з провайдером; мінімізація даних; опис у політиці |
 | RES-09 | Немає підпису журналів | `trajectory.json` можна змінити на хості | підпис або append-only сховище |
 | RES-10 | Немає автоматичного пересканування залежностей | одноразовий скан образів | CI з пересканом на кожну збірку |
+| RES-11 | Немає TLS на периметрі | локальний запуск на `127.0.0.1`; публікації немає (USR-14) | TLS-термінація (reverse proxy) і сертифікат, якщо з'явиться зовнішній доступ |
 
 ## 9. Матриця OWASP ASI 2026 (чернетка для README)
 
@@ -131,7 +132,7 @@
 | ASI01 | Agent Goal Hijack | так: запити користувача і текст KB | input guard (SEC-01); supervisor без tools; системний промпт без секретів | indirect injection (RES-01); регекси обходяться (RES-02) |
 | ASI02 | Tool Misuse and Exploitation | так: `book_hotel` — фінансова дія | allowlist (SEC-03); Pydantic (SEC-13); HITL (SEC-04) | MCP не перевіряє агента-викликача (RES-03); `edit` може змінити суму |
 | ASI03 | Identity and Privilege Abuse | частково: один тип клієнта, оператор | статичні права агентів; API-ключ; `approver_id` | немає scoped tokens; оператор самодекларований (RES-05) |
-| ASI04 | Agentic Supply Chain Vulnerabilities | так: залежності, MCP-сервер, образи | `requirements.txt` з версіями; окремі образи; скан Trivy (SEC-12) | немає підписаних образів і SBOM; немає CI-сканування (RES-10) |
+| ASI04 | Agentic Supply Chain Vulnerabilities | так: залежності, MCP-сервер, образи | `requirements.txt` з версіями; окремі образи; скан `kiri scan` (SEC-12) | немає підписаних образів і SBOM; немає CI-сканування (RES-10) |
 | ASI05 | RCE / Sandbox escape | частково: `calculate` і вивід LLM | `calculate` через `ast` без `eval`; non-root; read-only; `cap_drop` (SEC-10) | hardening Kiri beta не перевірений у повному обсязі (RES-06) |
 | ASI06 | Memory Poisoning | так: KB, checkpoints, журнали | output PII (SEC-02); маскування журналів (SEC-06); курована KB (ДЗ2) | немає перевірки цілісності KB; checkpoints містять сирий ввід (RES-07) |
 | ASI07 | Insecure Inter-Agent Communication | частково: стан у одному процесі | типізований LangGraph state; `agent_name` у трасі; статичні права | немає підпису повідомлень між агентами (ризик низький, бо процес один); «signed-trace» з ТЗ не реалізовано (звірити, чи LangSmith це підтримує) |
