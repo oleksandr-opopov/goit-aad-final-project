@@ -1,0 +1,30 @@
+# Секрети: реальні ключі ніколи не потрапляють у git
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Локальний стан (генерується під час запуску; у здачу копіюється окремо)
+runtime/
+*.db
+*.sqlite3
+chroma_db/
+
+# Збірки і архіви
+dist/
+build/
+*.zip
+
+# macOS
+.DS_Store
