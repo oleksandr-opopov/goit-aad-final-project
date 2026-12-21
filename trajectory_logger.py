@@ -1,9 +1,12 @@
-"""Траєкторія MAS: кожен крок з полем agent_name (B1.4, T-003, T-209)."""
+"""Траєкторія MAS: кожен крок з полем agent_name (B1.4, T-003, T-209). PII маскується до запису (T-308).
+"""
 
 import json
 import time
 from pathlib import Path
 from typing import Any
+
+from guardrails import mask_value
 
 
 class TrajectoryLogger:
@@ -20,7 +23,7 @@ class TrajectoryLogger:
                 "agent_name": agent_name,
                 "thread_id": thread_id,
                 "event": event,
-                **data,
+                **mask_value(data),
             }
         )
 

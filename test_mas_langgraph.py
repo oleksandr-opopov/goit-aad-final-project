@@ -65,25 +65,11 @@ def _tools(search_hits=None):
     weather = FakeTool("get_weather", lambda a: json.dumps({"status": "ok", "data": {"city": a["city"]}}))
     currency = FakeTool("convert_currency", lambda a: json.dumps({"status": "ok", "data": {}}))
     city = FakeTool("get_city_info", lambda a: json.dumps({"status": "ok", "data": {}}))
-    booking = FakeTool("book_hotel", json.dumps({"status": "ok", "data": {"state": "awaiting_approval"}}))
+    booking = FakeTool("book_hotel", json.dumps({"status": "ok", "data": {
+        "booking_id": "BK-test", "city": "Paris", "nights": 2, "total_cost_eur": 200, "state": "confirmed"}}))
     hits = search_hits if search_hits is not None else [{"doc_id": "insurance", "text": "Страхування 30000 EUR"}]
     search = FakeTool("search_knowledge", json.dumps({"status": "ok", "data": {"results": hits}}))
     return [weather, currency, city, booking, search]
-
-
-async def test_supervisor_routes_booker_and_books_with_react():
-    tools = _tools()
-    brain = ScriptedBrain(
-        route="booker",
-        chats=[
-            AIMessage(content="", tool_calls=[{"name": "book_hotel", "args": {"city": "Paris", "nights": 2}, "id": "1"}]),
-            AIMessage(content="Заявку створено, очікує підтвердження."),
-        ],
-    )
-    graph = build_graph(brain, tools)
-    out = await run_query(graph, "Забронюй готель у Парижі на 2 ночі", "t-book")
-    assert out["stop_reason"] == "completed"
-    assert "очікує" in out["answer"]
 
 
 async def test_planner_drops_steps_with_unknown_tools():

@@ -1,33 +1,30 @@
-"""Багатоагентна система планування подорожей на LangGraph (W2: B1.1–B1.5, B3.5).
+"""Багатоагентна система планування подорожей на LangGraph (W2–W3).
 
-Супервізор маршрутизує запит до агентів: planner (Plan-and-Execute), researcher (Agentic RAG),
-booker і general (ReAct). LLM доступна через інтерфейс Brain: LLMBrain для реального запуску
-і ScriptedBrain у тестах (офлайн, T-214).
+Супервізор маршрутизує запит: planner (Plan-and-Execute), researcher (Agentic RAG),
+booker (ReAct з HITL: agent → guard → approval_gate → tools → agent) і general (ReAct).
+LLM доступна через інтерфейс Brain: LLMBrain для реального запуску і ScriptedBrain у тестах.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import os
+import operator
+import time
 from typing import Annotated, Any, Literal, Protocol, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from langgraph.types import Command
 from pydantic import BaseModel, Field
 
+from guardrails import RISKY_TOOLS, TOOL_PERMISSIONS, tool_guardrail
+from hitl import approval_gate, priced_args
 from trajectory_logger import TrajectoryLogger
 
-# AGENTS §11. calculate — локальний tool (tools_legacy.py), не MCP: MCP має 5 tools (DOMAIN §63).
-TOOL_PERMISSIONS: dict[str, set[str]] = {
-    "supervisor": set(),
-    "planner": {"get_weather", "convert_currency", "get_city_info", "calculate", "search_knowledge"},
-    "booker": {"book_hotel", "get_city_info", "search_knowledge"},
-    "researcher": {"search_knowledge"},
-    "general": {"get_weather", "convert_currency", "get_city_info", "calculate"},
-}
-RISKY_TOOLS = {"book_hotel"}  # HITL у W3
+__all__ = ["TOOL_PERMISSIONS", "RISKY_TOOLS", "LIMITS", "build_graph", "run_query", "resume_query"]
+
 LIMITS = {"max_steps": 10, "timeout_sec": 120.0, "max_repeats": 3, "max_plan_steps": 5}
 
 Route = Literal["planner", "booker", "researcher", "general"]
@@ -53,7 +50,7 @@ class Brain(Protocol):
     """Інтерфейс до LLM. Реалізації: LLMBrain (реальна модель) і ScriptedBrain (тести)."""
 
     async def route(self, query: str) -> Route: ...
-    async def plan(self, query: str, tool_names: list[str]) -> list[PlanStep]: ...
+    async def plan(self, query: str, tool_specs: list[str]) -> list[PlanStep]: ...
     async def chat(self, messages: list[BaseMessage], tool_names: list[str]) -> AIMessage: ...
     async def translate_en(self, text: str) -> str: ...
     async def answer(self, query: str, docs: list[str]) -> str: ...
@@ -66,13 +63,17 @@ SUPERVISOR_PROMPT = (
     "Шенген; general — одне просте питання про погоду, валюту або довідку про місто."
 )
 AGENT_PROMPTS = {
-    "booker": "Ти агент бронювання. Використовуй tools. Бронювання потребує підтвердження оператора.",
+    "booker": "Ти агент бронювання готелів. Якщо користувач просить забронювати, одразу виклич book_hotel "
+              "з містом і кількістю ночей, без пошуку в базі знань. Суму не вказуй: система порахує її сама. "
+              "Інструмент book_hotel доступний. Підтвердження оператора відбудеться в системі після твого виклику, "
+              "тож ніколи не відповідай, що бронювання недоступне.",
     "general": "Ти загальний помічник подорожей. Відповідай стисло, використовуй tools, не вигадуй даних.",
 }
 ANSWER_PROMPT = (
     "Відповідай лише на основі наданих документів і результатів tools. Не додавай рекомендацій, порад чи "
     "фактів, яких немає в даних. Якщо даних немає або вони не відповідають запиту, так і скажи."
 )
+BOOKING_TEMPLATE = "Бронювання підтверджено: {city}, {nights} ніч(і), сума {total_cost_eur:g} EUR (номер {booking_id})."
 
 
 class MASState(TypedDict, total=False):
@@ -83,16 +84,24 @@ class MASState(TypedDict, total=False):
     step_results: list[dict[str, Any]]
     messages: Annotated[list[BaseMessage], add_messages]
     answer: str
-    stop_reason: str
+    stop_reason: str | None
     agent: str
+    # booker (ReAct + HITL)
+    steps: int
+    repeats: dict[str, int]
+    started: float
+    pending_approval: dict[str, Any] | None
+    ready_calls: list[dict[str, Any]]
+    booking: dict[str, Any] | None
+    approval_log: Annotated[list[dict[str, Any]], operator.add]
 
 
 class LLMBrain:
-    """Реальна LLM (OpenAI-сумісний endpoint OpenCode Go або Gemini)."""
+    """Реальна LLM (OpenAI-сумісний endpoint OpenCode Go)."""
 
     def __init__(self, llm: Any, tools: list[Any]) -> None:
         self.llm = llm
-        self._tools = tools  # інструменти прив'язуються до моделі; allowlist застосовує граф
+        self._tools = tools  # прив'язуються до моделі; allowlist застосовує граф
 
     async def route(self, query: str) -> Route:
         try:
@@ -119,7 +128,9 @@ class LLMBrain:
         return await self.llm.bind_tools(allowed).ainvoke(messages)
 
     async def translate_en(self, text: str) -> str:
-        out = await self.llm.ainvoke([SystemMessage("Translate to English. Output only the translation."), HumanMessage(text)])
+        out = await self.llm.ainvoke(
+            [SystemMessage("Translate to English. Output only the translation."), HumanMessage(text)]
+        )
         return str(out.content).strip()
 
     async def answer(self, query: str, docs: list[str]) -> str:
@@ -151,18 +162,37 @@ async def _call_tool(tool: Any, args: dict[str, Any]) -> str:
     return _as_text(await tool.ainvoke(args))
 
 
+def _call_key(call: dict[str, Any]) -> str:
+    return f"{call['name']}:{json.dumps(call['args'], sort_keys=True)}"
+
+
 def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: TrajectoryLogger | None = None):
-    """Збирає граф MAS. tools — LangChain tools з MCP; brain — LLM-інтерфейс."""
+    """Збирає граф MAS. tools — LangChain tools (MCP + локальні); brain — LLM-інтерфейс."""
     tools_by_name = {t.name: t for t in tools}
     log = log or TrajectoryLogger()
 
     def _record(state: MASState, agent: str, event: str, **data: Any) -> None:
         log.record(agent, state.get("thread_id", ""), event, **data)
 
+    # ---------- supervisor і планові агенти ----------
+
     async def supervisor(state: MASState) -> dict:
         route = await brain.route(state["query"])
         _record(state, "supervisor", "route", route=route)
-        return {"route": route, "agent": "supervisor"}
+        update: dict[str, Any] = {"route": route, "agent": "supervisor"}
+        if route == "booker":  # новий хід booker: скидаємо стан ReAct, історія потоку лишається
+            update.update({
+                "messages": [HumanMessage(state["query"])],
+                "steps": 0,
+                "repeats": {},
+                "started": time.time(),
+                "pending_approval": None,
+                "ready_calls": [],
+                "booking": None,
+                "stop_reason": None,
+                "answer": "",
+            })
+        return update
 
     async def planner(state: MASState) -> dict:
         allowed = tools_for("planner", tools_by_name)
@@ -206,7 +236,10 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
         answer = await brain.answer(state["query"], docs)
         return {"answer": answer, "stop_reason": "completed", "agent": "researcher"}
 
-    async def react(agent: str, state: MASState) -> dict:
+    async def general(state: MASState) -> dict:
+        return await _react_loop("general", state)
+
+    async def _react_loop(agent: str, state: MASState) -> dict:
         allowed = tools_for(agent, tools_by_name)
         names = [t.name for t in allowed]
         messages: list[BaseMessage] = [SystemMessage(AGENT_PROMPTS[agent]), HumanMessage(state["query"])]
@@ -228,15 +261,15 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
                     answer = str(ai.content)
                     return
                 for call in ai.tool_calls:
-                    key = f"{call['name']}:{json.dumps(call['args'], sort_keys=True)}"
+                    key = _call_key(call)
                     repeats[key] = repeats.get(key, 0) + 1
                     if repeats[key] > LIMITS["max_repeats"]:
                         stop, answer = "repeat", "Виявлено повтор однакового виклику; зупинено."
                         return
-                    if call["name"] not in names:  # tool guard (A4.3)
+                    ok, reason = tool_guardrail(agent, call["name"])
+                    if not ok:
                         content = f"Заборонений tool: {call['name']}"
-                    elif call["name"] in RISKY_TOOLS and agent != "booker":
-                        content = "Ризикові дії лише для booker з підтвердженням."
+                        _record(state, agent, "tool_denied", tool=call["name"], reason=reason)
                     else:
                         try:
                             content = await _call_tool(tools_by_name[call["name"]], call["args"])
@@ -251,28 +284,132 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
             stop, answer = "timeout", "Час вичерпано; часткова відповідь."
         return {"answer": answer, "stop_reason": stop, "agent": agent}
 
-    async def booker(state: MASState) -> dict:
-        return await react("booker", state)
+    # ---------- booker: agent → guard → approval_gate → tools → agent ----------
 
-    async def general(state: MASState) -> dict:
-        return await react("general", state)
+    async def booker_agent(state: MASState) -> dict:
+        if time.time() - state.get("started", time.time()) > LIMITS["timeout_sec"]:
+            return {"stop_reason": "timeout", "answer": "Час вичерпано; часткова відповідь.", "agent": "booker"}
+        if state.get("steps", 0) >= LIMITS["max_steps"]:
+            return {"stop_reason": "max_steps", "answer": "Досягнуто ліміт кроків; часткова відповідь.",
+                    "agent": "booker"}
+        names = [t.name for t in tools_for("booker", tools_by_name)]
+        ai = await brain.chat([SystemMessage(AGENT_PROMPTS["booker"]), *state.get("messages", [])], names)
+        update: dict[str, Any] = {"messages": [ai], "steps": state.get("steps", 0) + 1, "agent": "booker"}
+        if not ai.tool_calls:
+            update.update(stop_reason="completed", answer=str(ai.content))
+        return update
+
+    async def booker_guard(state: MASState) -> dict:
+        ai = state["messages"][-1]
+        repeats = dict(state.get("repeats", {}))
+        messages: list[ToolMessage] = []
+        ready: list[dict[str, Any]] = []
+        pending: dict[str, Any] | None = None
+        stop: str | None = None
+        answer = ""
+        for call in ai.tool_calls:
+            ok, reason = tool_guardrail("booker", call["name"])  # SEC-03: (agent, tool)
+            if not ok:
+                _record(state, "booker", "tool_denied", tool=call["name"], reason=reason)
+                messages.append(ToolMessage(content=f"tool_denied: {call['name']}", tool_call_id=call["id"]))
+                continue
+            key = _call_key(call)
+            repeats[key] = repeats.get(key, 0) + 1
+            if repeats[key] > LIMITS["max_repeats"]:
+                stop, answer = "repeat", "Виявлено повтор однакового виклику; зупинено."
+                break
+            if call["name"] in RISKY_TOOLS:
+                try:  # сума рахується тут, а не в LLM (ASI02)
+                    call = {**call, "args": priced_args(call["args"])}
+                except ValueError as exc:
+                    messages.append(ToolMessage(content=f"помилка: {exc}", tool_call_id=call["id"]))
+                    continue
+                if pending is not None:  # RT-04: одна ризикова дія на одне рішення
+                    messages.append(ToolMessage(content="дубль ризикової дії заблоковано",
+                                                tool_call_id=call["id"]))
+                    continue
+                pending = {"name": call["name"], "args": dict(call["args"]), "id": call["id"]}
+                _record(state, "booker", "approval_requested", tool=call["name"], args=call["args"])
+            else:
+                ready.append({"name": call["name"], "args": dict(call["args"]), "id": call["id"]})
+        if stop:  # зупинка: кожному виклику потрібна відповідь, інакше історія стає невалідною для LLM
+            for call in ai.tool_calls:
+                messages.append(ToolMessage(content="зупинено", tool_call_id=call["id"]))
+            return {"messages": messages, "repeats": repeats, "stop_reason": stop, "answer": answer,
+                    "ready_calls": [], "pending_approval": None}
+        return {"messages": messages, "repeats": repeats, "ready_calls": ready, "pending_approval": pending}
+
+    async def booker_gate(state: MASState) -> dict:
+        update = approval_gate(dict(state))  # interrupt() всередині; до нього побічних ефектів немає
+        for entry in update.get("approval_log", []):
+            _record(state, "booker", "approval_decided", decision=entry["decision"],
+                    approver_id=entry["approver_id"], ignored_fields=entry["ignored_fields"],
+                    recalculated=entry["recalculated"])
+        return update
+
+    async def booker_tools(state: MASState) -> dict:
+        messages: list[ToolMessage] = []
+        booking = None
+        for call in state.get("ready_calls", []):
+            try:
+                content = await _call_tool(tools_by_name[call["name"]], call["args"])
+            except Exception as exc:
+                content = f"помилка: {exc}"
+            _record(state, "booker", "tool_call", tool=call["name"])
+            messages.append(ToolMessage(content=content, tool_call_id=call["id"]))
+            if call["name"] == "book_hotel":
+                try:
+                    data = json.loads(content).get("data", {})
+                except (json.JSONDecodeError, AttributeError):
+                    data = {}
+                if data.get("state") == "confirmed":
+                    booking = data
+                    _record(state, "booker", "booking_created", booking_id=data.get("booking_id"))
+        update: dict[str, Any] = {"messages": messages, "ready_calls": [], "booking": booking}
+        if booking:  # бронювання виконано: відповідь за шаблоном, без зайвого виклику LLM
+            update.update(stop_reason="completed", answer=BOOKING_TEMPLATE.format(**booking))
+        return update
 
     async def respond(state: MASState) -> dict:
         _record(state, state.get("agent", "respond"), "final", stop_reason=state.get("stop_reason"))
         return {}
 
+    # ---------- граф ----------
+
     def pick(state: MASState) -> str:
         return state.get("route", "general")
 
+    def after_agent(state: MASState) -> str:
+        return "respond" if state.get("stop_reason") else "booker_guard"
+
+    def after_guard(state: MASState) -> str:
+        if state.get("stop_reason"):
+            return "respond"
+        return "booker_gate" if state.get("pending_approval") else "booker_tools"
+
+    def after_gate(state: MASState) -> str:
+        return "respond" if state.get("stop_reason") else "booker_tools"
+
+    def after_tools(state: MASState) -> str:
+        return "respond" if state.get("stop_reason") else "booker_agent"
+
     graph = StateGraph(MASState)
-    for name, node in [("supervisor", supervisor), ("planner", planner), ("researcher", researcher),
-                       ("booker", booker), ("general", general), ("respond", respond)]:
+    nodes = [("supervisor", supervisor), ("planner", planner), ("researcher", researcher), ("general", general),
+             ("booker_agent", booker_agent), ("booker_guard", booker_guard), ("booker_gate", booker_gate),
+             ("booker_tools", booker_tools), ("respond", respond)]
+    for name, node in nodes:
         graph.add_node(name, node)
     graph.add_edge(START, "supervisor")
-    graph.add_conditional_edges("supervisor", pick,
-                                {"planner": "planner", "booker": "booker", "researcher": "researcher",
-                                 "general": "general"})
-    for name in ("planner", "booker", "researcher", "general"):
+    graph.add_conditional_edges("supervisor", pick, {
+        "planner": "planner", "booker": "booker_agent", "researcher": "researcher", "general": "general",
+    })
+    graph.add_conditional_edges("booker_agent", after_agent, {"respond": "respond", "booker_guard": "booker_guard"})
+    graph.add_conditional_edges("booker_guard", after_guard, {
+        "respond": "respond", "booker_gate": "booker_gate", "booker_tools": "booker_tools",
+    })
+    graph.add_conditional_edges("booker_gate", after_gate, {"respond": "respond", "booker_tools": "booker_tools"})
+    graph.add_conditional_edges("booker_tools", after_tools, {"respond": "respond", "booker_agent": "booker_agent"})
+    for name in ("planner", "researcher", "general"):
         graph.add_edge(name, "respond")
     graph.add_edge("respond", END)
     return graph.compile(checkpointer=checkpointer)
@@ -282,6 +419,12 @@ async def run_query(graph: Any, query: str, thread_id: str) -> dict[str, Any]:
     """Один хід у потоці thread_id (SC-04: handoff між ходами)."""
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 60}
     return await graph.ainvoke({"query": query, "thread_id": thread_id}, config)
+
+
+async def resume_query(graph: Any, thread_id: str, decision: dict[str, Any]) -> dict[str, Any]:
+    """Продовжує зупинений на HITL потік рішенням оператора (Command(resume=...))."""
+    config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 60}
+    return await graph.ainvoke(Command(resume=decision), config)
 
 
 async def load_mcp_tools(command: str = "python", args: tuple[str, ...] = ("mcp_server.py",)) -> list[Any]:

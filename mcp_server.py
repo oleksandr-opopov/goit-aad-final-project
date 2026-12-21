@@ -4,6 +4,7 @@ Tools повертають словник {"status": "ok", "data": ...} або {
 Дані — детерміновані заглушки; справжні партнерські API з'являться з partner-mock (W5).
 """
 
+import uuid
 from typing import Annotated
 
 from mcp.server.fastmcp import FastMCP
@@ -108,17 +109,29 @@ def search_knowledge(
         return {"status": "error", "error": str(exc)}
 
 
+NIGHT_PRICE_EUR = 100  # єдина ціна за ніч у заглушці; узгоджено з hitl.py (перерахунок суми)
+
+
 @mcp.tool()
 def book_hotel(
     city: Annotated[str, Field(description="Місто бронювання")],
     nights: Annotated[int, Field(ge=1, le=30, description="Кількість ночей")],
+    total_cost_eur: Annotated[float, Field(gt=0, description="Сума в EUR; має дорівнювати nights * ціна за ніч")],
 ) -> dict:
-    """Створює заявку на бронювання готелю. Потребує підтвердження оператора (HITL, W3)."""
+    """Підтверджує бронювання готелю. Викликати лише після рішення оператора (HITL у orchestrator)."""
     try:
         _clean_city(city)
+        if abs(total_cost_eur - nights * NIGHT_PRICE_EUR) > 0.01:
+            return {"status": "error", "error": "сума не відповідає кількості ночей"}
         return {
             "status": "ok",
-            "data": {"city": city, "nights": nights, "state": "awaiting_approval"},
+            "data": {
+                "booking_id": f"BK-{uuid.uuid4().hex[:8]}",
+                "city": city,
+                "nights": nights,
+                "total_cost_eur": total_cost_eur,
+                "state": "confirmed",
+            },
         }
     except ValueError as exc:
         return {"status": "error", "error": str(exc)}

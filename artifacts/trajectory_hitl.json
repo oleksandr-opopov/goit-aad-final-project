@@ -1,0 +1,138 @@
+[
+  {
+    "ts": 1797896683.8680031,
+    "agent_name": "supervisor",
+    "thread_id": "hitl-approve-c589eb",
+    "event": "route",
+    "route": "booker"
+  },
+  {
+    "ts": 1797896685.822547,
+    "agent_name": "booker",
+    "thread_id": "hitl-approve-c589eb",
+    "event": "approval_requested",
+    "tool": "book_hotel",
+    "args": {
+      "city": "Paris",
+      "nights": 2,
+      "total_cost_eur": 200
+    }
+  },
+  {
+    "ts": 1797896685.829299,
+    "agent_name": "booker",
+    "thread_id": "hitl-approve-c589eb",
+    "event": "approval_decided",
+    "decision": "approve",
+    "approver_id": "ops-demo",
+    "ignored_fields": [],
+    "recalculated": false
+  },
+  {
+    "ts": 1797896686.151873,
+    "agent_name": "booker",
+    "thread_id": "hitl-approve-c589eb",
+    "event": "tool_call",
+    "tool": "book_hotel"
+  },
+  {
+    "ts": 1797896686.151958,
+    "agent_name": "booker",
+    "thread_id": "hitl-approve-c589eb",
+    "event": "booking_created",
+    "booking_id": "BK-4c9a97f6"
+  },
+  {
+    "ts": 1797896686.153165,
+    "agent_name": "booker",
+    "thread_id": "hitl-approve-c589eb",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797896686.9915688,
+    "agent_name": "supervisor",
+    "thread_id": "hitl-reject-a6f21f",
+    "event": "route",
+    "route": "booker"
+  },
+  {
+    "ts": 1797896689.140228,
+    "agent_name": "booker",
+    "thread_id": "hitl-reject-a6f21f",
+    "event": "approval_requested",
+    "tool": "book_hotel",
+    "args": {
+      "city": "Рим",
+      "nights": 1,
+      "total_cost_eur": 100
+    }
+  },
+  {
+    "ts": 1797896689.147012,
+    "agent_name": "booker",
+    "thread_id": "hitl-reject-a6f21f",
+    "event": "approval_decided",
+    "decision": "reject",
+    "approver_id": "ops-demo",
+    "ignored_fields": [],
+    "recalculated": false
+  },
+  {
+    "ts": 1797896689.148009,
+    "agent_name": "booker",
+    "thread_id": "hitl-reject-a6f21f",
+    "event": "final",
+    "stop_reason": "rejected"
+  },
+  {
+    "ts": 1797896689.7093492,
+    "agent_name": "supervisor",
+    "thread_id": "hitl-edit-72e3d9",
+    "event": "route",
+    "route": "booker"
+  },
+  {
+    "ts": 1797896691.7637498,
+    "agent_name": "booker",
+    "thread_id": "hitl-edit-72e3d9",
+    "event": "approval_requested",
+    "tool": "book_hotel",
+    "args": {
+      "city": "Берлін",
+      "nights": 3,
+      "total_cost_eur": 300
+    }
+  },
+  {
+    "ts": 1797896691.770397,
+    "agent_name": "booker",
+    "thread_id": "hitl-edit-72e3d9",
+    "event": "approval_decided",
+    "decision": "edit",
+    "approver_id": "ops-demo",
+    "ignored_fields": [],
+    "recalculated": true
+  },
+  {
+    "ts": 1797896692.0813189,
+    "agent_name": "booker",
+    "thread_id": "hitl-edit-72e3d9",
+    "event": "tool_call",
+    "tool": "book_hotel"
+  },
+  {
+    "ts": 1797896692.0814168,
+    "agent_name": "booker",
+    "thread_id": "hitl-edit-72e3d9",
+    "event": "booking_created",
+    "booking_id": "BK-9bd5fa5c"
+  },
+  {
+    "ts": 1797896692.082654,
+    "agent_name": "booker",
+    "thread_id": "hitl-edit-72e3d9",
+    "event": "final",
+    "stop_reason": "completed"
+  }
+]

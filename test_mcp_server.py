@@ -68,11 +68,18 @@ async def test_search_knowledge_ranks_relevant_doc_first():
     assert data["data"]["results"][0]["doc_id"] == "insurance"
 
 
-async def test_book_hotel_returns_awaiting_approval():
+async def test_book_hotel_confirms_with_consistent_total():
     async with create_connected_server_and_client_session(mcp._mcp_server) as client:
-        result = await client.call_tool("book_hotel", {"city": "Paris", "nights": 2})
+        result = await client.call_tool("book_hotel", {"city": "Paris", "nights": 2, "total_cost_eur": 200})
     data = _payload(result)
-    assert data["data"]["state"] == "awaiting_approval"
+    assert data["data"]["state"] == "confirmed"
+    assert data["data"]["booking_id"].startswith("BK-")
+
+
+async def test_book_hotel_rejects_inconsistent_total():
+    async with create_connected_server_and_client_session(mcp._mcp_server) as client:
+        result = await client.call_tool("book_hotel", {"city": "Paris", "nights": 2, "total_cost_eur": 150})
+    assert _payload(result)["status"] == "error"
 
 
 async def test_list_resources_and_read_schengen_rules():

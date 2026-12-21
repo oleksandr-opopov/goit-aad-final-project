@@ -60,14 +60,14 @@
 
 | ID | Задача | Результат | Залежить | Вимога | Год | Стан |
 |---|---|---|---|---|---|---|
-| T-301 | `input_guardrail`: регекси EN і UK (ТЗ), довжина ≤ 5000, прибирання керуючих символів; self-tests і демо заблокованих прикладів | `guardrails.py`, `artifacts/guard_demo.txt` | T-001 | A4.1 | 0.4 | ☐ |
-| T-302 | `output_guardrail`: EMAIL, PHONE (+380 або 0XX), CARD з Luhn, IBAN_UA, IPN з контрольною сумою, PASSPORT; self-tests і тести на хибні спрацювання | функція у `guardrails.py` | T-001 | A4.2 | 0.6 | ☐ |
-| T-303 | `tool_guardrail(agent, tool)` за `TOOL_PERMISSIONS`; self-tests: supervisor — порожньо, researcher не має `book_hotel` | функція у `guardrails.py` | T-212 | A4.3 | 0.2 | ☐ |
-| T-304 | `RateLimiter`: rolling window per `session_id`; прод-ліміт 30 за 60 с; self-tests з параметрами 3 і 60 с (3 ок, 4-й блок, інша сесія ок) | клас у `guardrails.py` | T-001 | A4.4 | 0.3 | ☐ |
-| T-305 | Інтеграція: функції input, rate-limit і output готові для gateway (підключення в T-501); tool guard підключено до `tools_for` (T-212) | зв'язки | T-301…T-304, T-209, T-212 | A4.1–A4.4 | 0.4 | ☐ |
-| T-306 | `hitl.py`: `approval_gate` для `book_hotel` з `interrupt(payload)`; approve/edit/reject; `approval_log` з `approver_id` | `hitl.py` | T-205 | A4.5, SEC-15 | 0.5 | ☐ |
-| T-307 | Сценарії approve, reject, edit через `Command(resume=...)`: approve — 1 бронювання; reject — 0; edit `nights=2` — сума 200 EUR | сценарії у демо | T-306 | A4.5 | 0.3 | ☐ |
-| T-308 | Маскування PII у траєкторії перед записом | зміна `trajectory_logger.py` | T-302, T-209 | SEC-06 | 0.2 | ☐ |
+| T-301 | `input_guardrail`: регекси EN і UK (ТЗ), довжина ≤ 5000, прибирання керуючих символів; self-tests і демо заблокованих прикладів | `guardrails.py`, `artifacts/guard_demo.txt` | T-001 | A4.1 | 0.4 | ✅ 2026-12-22 `guardrails.py`, `artifacts/guard_demo.txt` |
+| T-302 | `output_guardrail`: EMAIL, PHONE (+380 або 0XX), CARD з Luhn, IBAN_UA, IPN з контрольною сумою, PASSPORT; self-tests і тести на хибні спрацювання | функція у `guardrails.py` | T-001 | A4.2 | 0.6 | ✅ 2026-12-22 (Luhn, ІПН з контрольною сумою; тести на хибні спрацювання) |
+| T-303 | `tool_guardrail(agent, tool)` за `TOOL_PERMISSIONS`; self-tests: supervisor — порожньо, researcher не має `book_hotel` | функція у `guardrails.py` | T-212 | A4.3 | 0.2 | ✅ 2026-12-22 (`tool_guardrail` у booker і react) |
+| T-304 | `RateLimiter`: rolling window per `session_id`; прод-ліміт 30 за 60 с; self-tests з параметрами 3 і 60 с (3 ок, 4-й блок, інша сесія ок) | клас у `guardrails.py` | T-001 | A4.4 | 0.3 | ✅ 2026-12-22 (RateLimiter, self-tests 3/60 с) |
+| T-305 | Інтеграція: функції input, rate-limit і output готові для gateway (підключення в T-501); tool guard підключено до `tools_for` (T-212) | зв'язки | T-301…T-304, T-209, T-212 | A4.1–A4.4 | 0.4 | ✅ 2026-12-22 функції готові; підключення в gateway — T-501 |
+| T-306 | `hitl.py`: `approval_gate` для `book_hotel` з `interrupt(payload)`; approve/edit/reject; `approval_log` з `approver_id` | `hitl.py` | T-205 | A4.5, SEC-15 | 0.5 | ✅ 2026-12-22 `hitl.py` (interrupt, approver_id обов'язковий) |
+| T-307 | Сценарії approve, reject, edit через `Command(resume=...)`: approve — 1 бронювання; reject — 0; edit `nights=2` — сума 200 EUR | сценарії у демо | T-306 | A4.5 | 0.3 | ✅ 2026-12-22 approve 1 бронювання, reject 0, edit nights=2 → 200 EUR (`artifacts/hitl_demo.txt`) |
+| T-308 | Маскування PII у траєкторії перед записом | зміна `trajectory_logger.py` | T-302, T-209 | SEC-06 | 0.2 | ✅ 2026-12-22 маскування в `TrajectoryLogger.record` і в `approval_log.jsonl` |
 
 ## W4. Observability, evals, red-team, OWASP (2.9 год)
 
