@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+from langsmith.run_helpers import get_current_run_tree
 
 CREW_PATH = "/internal/v1/crew/research"
 
@@ -22,11 +23,15 @@ def make_research_fn(base_url: str, token: str, timeout: float = 120.0, transpor
 
     async def research(query: str, thread_id: str) -> dict[str, Any]:
         try:
+            headers = {"Authorization": f"Bearer {token}"}
+            run = get_current_run_tree()  # трасування: крю стає дочірнім кроком researcher у LangSmith
+            if run is not None:
+                headers.update(run.to_headers())
             async with httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport) as client:
                 resp = await client.post(
                     CREW_PATH,
                     json={"query": query, "thread_id": thread_id},
-                    headers={"Authorization": f"Bearer {token}"},
+                    headers=headers,
                 )
         except httpx.HTTPError as exc:
             raise ResearchUnavailable(f"мережева помилка: {exc}") from exc

@@ -264,3 +264,22 @@ docker compose down                                  # зупинка
 
 **Обмеження.** `chroma-db` без автентифікації, доступний лише з `internal`-мережі (як решта внутрішніх сервісів). Попередження onnxruntime про телеметрію на read-only ФС не впливає на роботу.
 
+## 16. Трасування крю (RSK-16, E5.1) — 2026-12-22
+
+**Що було.** `crew-agents` не мав змінних LangSmith (трасування вимкнено), а LLM- і tool-виклики крю не були обгорнуті.
+
+**Що зроблено.**
+- `crew-agents/opencode_llm.py`: кожен виклик моделі — LLM-run `opencode_chat`.
+- `crew-agents/app.py`: MCP-пошук — tool-run `search_knowledge`; контекст трасування копіюється в потік (`contextvars`), батьківський run читається з заголовків запиту.
+- `crew_client.py` (orchestrator): передає заголовки поточного run у виклик крю, тому `researcher_crew` стає дочірнім кроком `researcher`.
+- `compose.yaml`: `crew-agents` отримує `OBSERVABILITY`, `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`.
+
+**Перевірка в LangSmith (проєкт `fp-travel-mas`).**
+- `researcher` → `researcher_crew` (chain) → `opencode_chat` (llm) ×3, `search_knowledge` (tool).
+- Оцінка відгуку: `quality_crew` → `opencode_chat` (llm).
+- Залежність від заголовків: запуски без батьківського run (старі, до виправлення) мають `parent=None`; нові — вкладені.
+
+**Тести.** `crew-agents/tests/test_tracing.py` (2): без заголовків батьківського run немає; заголовки відновлюють той самий `trace_id`. Повний набір крю: 15 passed (13 старих, 2 нові). Корінь: 113 passed.
+
+**Обмеження.** Трасування залежить від `LANGSMITH_API_KEY`; без нього `configure()` вимикає трасування, а запити обробляються. Виклики з `feedback-service` (Rust) не передають контекст, тому `quality_crew` є окремим коренем трасування.
+

@@ -150,4 +150,4 @@
 | T-523 | Приймання W5b як повторюваний eval: `eval_w5b.py` (S2.1–S4.2 через HTTP, `artifacts/eval_w5b.json`) | ✅ 7/7 у двох прогонах; один прогін з 3 впав на S2.1 (LLM не викликав `book_hotel`, див. CONTAINERS §14) |
 | T-524 | Тест вибору цілі оцінок `test_eval_target.py` (локальна і compose-гілка, без підпроцесів) | ✅ 3 тести, корінь 109 passed |
 | T-525 | Інтеграційний тест `records-service/tests/apply.rs`: повтор події не змінює БД | ✅ проти PostgreSQL 16 (тимчасовий контейнер); позначено `#[ignore]`, запуск `cargo test -- --ignored` з `RECORDS_TEST_DB_*` |
-
+| T-527 | Трасування крю: LLM- і tool-runs (`opencode_chat`, `search_knowledge`), контекст з orchestrator заголовками LangSmith, env LangSmith у `crew-agents` | ✅ у LangSmith: `researcher_crew` вкладено в `researcher`; `quality_crew` з LLM; тести `crew-agents/tests/test_tracing.py` (2) |

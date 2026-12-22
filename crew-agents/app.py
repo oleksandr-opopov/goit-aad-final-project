@@ -7,6 +7,7 @@ GET  /healthz
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hmac
 import json
 import os
@@ -14,8 +15,11 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
+from langsmith import traceable
+from langsmith.run_helpers import tracing_context
+from langsmith.run_trees import RunTree
 from pydantic import BaseModel, Field
 
 from crew_quality import quality_crew
@@ -43,14 +47,16 @@ def make_llm() -> Any:
     )
 
 
+@traceable(name="search_knowledge", run_type="tool")  # крок крю: MCP-пошук (RSK-16)
 def mcp_search(query: str, top_k: int = 3) -> list[dict[str, Any]]:
     """Синхронний виклик MCP search_knowledge по streamable HTTP (MCP_TRAVEL_URL).
 
     CrewAI викликає tool всередині запущеного event loop, тож asyncio.run тут не можна.
     Виклик іде в окремому потоці з власним loop.
     """
+    ctx = contextvars.copy_context()  # трасування: контекст LangSmith має дійти до потоку
     with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, _mcp_search(query, top_k)).result(timeout=60)
+        return pool.submit(ctx.run, asyncio.run, _mcp_search(query, top_k)).result(timeout=60)
 
 
 async def _mcp_search(query: str, top_k: int) -> list[dict[str, Any]]:
@@ -91,17 +97,24 @@ async def healthz() -> dict[str, str]:
     return {"status": "ok"}
 
 
+
+def _parent_trace(request: Request) -> Any:
+    """Батьківський run із заголовків LangSmith (передає orchestrator); None, якщо їх немає."""
+    return RunTree.from_headers(dict(request.headers))
+
+
 @app.post("/internal/v1/crew/research")
-async def research(body: ResearchIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+async def research(body: ResearchIn, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
     expected = os.environ.get("SERVICE_TOKEN", "")
     token = authorization.removeprefix("Bearer ") if authorization and authorization.startswith("Bearer ") else ""
     if not expected or not hmac.compare_digest(token, expected):
         raise HTTPException(status_code=401, detail="unauthorized")
     try:
-        result = await asyncio.wait_for(
-            asyncio.to_thread(researcher_crew, body.query, _llm(), _search()),
-            timeout=TIMEOUT_SEC,
-        )
+        with tracing_context(parent=_parent_trace(request)):
+            result = await asyncio.wait_for(
+                asyncio.to_thread(researcher_crew, body.query, _llm(), _search()),
+                timeout=TIMEOUT_SEC,
+            )
     except asyncio.TimeoutError:
         return JSONResponse(status_code=503, content={"error": "crew_timeout"})
     except Exception:  # крю недоступне: researcher відповість без вигадування (ARCH-10)
@@ -110,14 +123,15 @@ async def research(body: ResearchIn, authorization: str | None = Header(default=
 
 
 @app.post("/internal/v1/crew/quality")
-async def quality(body: QualityIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+async def quality(body: QualityIn, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
     """Оцінка відгуку крю analyst+arbiter (S4). Помилка крю — 503, без вигаданої оцінки."""
     expected = os.environ.get("SERVICE_TOKEN", "")
     token = authorization.removeprefix("Bearer ") if authorization and authorization.startswith("Bearer ") else ""
     if not expected or not hmac.compare_digest(token, expected):
         raise HTTPException(status_code=401, detail="unauthorized")
     try:
-        verdict = await asyncio.wait_for(asyncio.to_thread(quality_crew, body.text, _llm()), timeout=TIMEOUT_SEC)
+        with tracing_context(parent=_parent_trace(request)):
+            verdict = await asyncio.wait_for(asyncio.to_thread(quality_crew, body.text, _llm()), timeout=TIMEOUT_SEC)
     except asyncio.TimeoutError:
         return JSONResponse(status_code=503, content={"error": "crew_timeout"})
     except Exception:  # крю недоступне або вердикт не розібрано

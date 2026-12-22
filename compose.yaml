@@ -70,6 +70,10 @@ services:
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
       OPENCODE_GO_MODEL: ${OPENCODE_GO_MODEL:-claude-haiku-5-5}
       OPENCODE_CA_BUNDLE: ${OPENCODE_CA_BUNDLE:-}
+      OBSERVABILITY: ${OBSERVABILITY:-none}
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-fp-travel-mas}
       MCP_TRAVEL_URL: http://mcp-travel:8200/mcp
       TIMEOUT_SEC: ${TIMEOUT_SEC:-120}
     # CrewAI пише стан у ~/.local/share (account_data_dir ігнорує XDG); корінь ФС read_only → tmpfs
