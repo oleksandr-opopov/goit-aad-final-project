@@ -83,15 +83,17 @@
 
 | ID | Задача | Результат | Залежить | Вимога | Год | Стан |
 |---|---|---|---|---|---|---|
-| T-501 | `gateway/app.py` (FastAPI, `/v1`): ендпоінти PROTOCOLS §2; `X-API-Key`; guardrails; rate limit; тайм-аути httpx | сервіс | T-305, T-401 | USR-01 | 0.6 | ☐ |
-| T-502 | `orchestrator/app.py`: внутрішні ендпоінти PROTOCOLS §3; 409 на паралельний запит до того самого потоку; `SERVICE_TOKEN`; тайм-аути LLM і MCP | сервіс | T-208 | USR-01, ARCH-08 | 0.4 | ☐ |
-| T-503 | `mcp_server.py` у режимі streamable HTTP; ендпоінт `/healthz` | зміна у `mcp_server.py` | T-106 | USR-02 | 0.2 | ☐ |
-| T-504 | `<назва>/Dockerfile` для gateway, orchestrator, mcp-travel, eval-runner з явними `COPY` (ARCH-13); базовий `python:3.13-slim` | чотири образи | T-501…T-503 | USR-03, USR-15 | 0.4 | ☐ |
-| T-505 | `compose.yaml` у корені: сервіси, мережі `edge`/`internal`/`egress`, named volumes, healthchecks, `profiles: [jobs]`, `read_only`, `cap_drop`, `mem_limit`; `config` проходить у Docker і Podman (чернетку перевірено 2026-12-22) | compose-файл | T-504 | USR-15 | 0.3 | ☐ |
-| T-506 | Запуск: `kiri compose up -d --build` (після Q-11), `docker compose` і `podman compose` з тим самим файлом; smoke на 127.0.0.1:8000; K-VER-01…15 (CONTAINERS §8) | записані результати | T-505 | USR-03, USR-15 | 0.6 | ☐ |
-| T-507 | Crash-resume у контейнерах: зупинити orchestrator під час HITL, підняти, виконати approve | вивід | T-506, T-306 | B1.3, A4.5 | 0.2 | ☐ |
-| T-508 | Запуск evals і red-team як job у compose (профіль `jobs`) | результати JSON | T-506, T-405 | E5 | 0.2 | ☐ |
-| T-509 | JSON-логи у stdout без PII; graceful shutdown (FastAPI lifespan) у gateway і orchestrator | зміни у сервісах | T-501, T-502 | NFR-08, SEC-06 | 0.3 | ☐ |
+| T-501 | `gateway/` (Rust, axum, Q-10; ТЗ §3): ендпоінти PROTOCOLS §2; `X-API-Key` (SEC-01); input guard (SEC-06); PII-маскування відповіді (SEC-02); rate limit 429 (SEC-05); тайм-аути до orchestrator. Відхилено FastAPI-варіант з T-501 v1 | сервіс `gateway/` | T-305, T-401 | USR-01 | 0.6 | ✅ 2026-12-22 (16 тестів Rust; K-VER-03/07/15) |
+| T-502 | `orchestrator/app.py`: внутрішні ендпоінти PROTOCOLS §3; 409 на паралельний запит до того самого потоку; `SERVICE_TOKEN`; тайм-аут LLM і MCP; `approval_log.jsonl` з маскуванням | сервіс | T-208 | USR-01, ARCH-08 | 0.4 | ✅ 2026-12-22 (`test_orchestrator_api.py`, 5 тестів; K-VER-09) |
+| T-503 | `mcp_server.py` у режимі streamable HTTP; `/healthz` без токена; `/mcp` з `Authorization: Bearer` (TB-2); allow-list Host для DNS rebinding (`MCP_ALLOWED_HOSTS`) | зміна у `mcp_server.py` | T-106 | USR-02 | 0.2 | ✅ 2026-12-22 (healthy у compose; 11+1 тестів) |
+| T-504 | `<назва>/Dockerfile` з явними `COPY` (ARCH-13): gateway, orchestrator, mcp-travel, crew-agents зібрано; eval-runner — ні (T-508) | образи | T-501…T-503 | USR-03, USR-15 | 0.4 | ◐ 2026-12-22: 4 з 5 образів; gateway на `rust:1.100-slim` (glibc, див. CONTAINERS §4) |
+| T-505 | `compose.yaml` у корені: сервіси, мережі `edge`/`internal`/`egress`, named volumes, healthchecks, `read_only`, `cap_drop`, `mem_limit`; `config` проходить у Kiri, Docker Compose і Podman | compose-файл | T-504 | USR-15 | 0.3 | ✅ 2026-12-22 (`profiles: [jobs]` поки немає, бо немає eval-runner) |
+| T-506 | Запуск: `kiri compose up -d --build` з тим самим файлом; smoke на 127.0.0.1:8000; K-VER-01…15 (CONTAINERS §8) | записані результати (CONTAINERS §12) | T-505 | USR-03, USR-15 | 0.6 | ◐ 2026-12-22: Kiri ✅; K-VER-01…11, 13–15 ✅; K-VER-12 ✗ (база уязвимостей недоступна); `docker compose up` не запускали (Docker Desktop не запущено) |
+| T-507 | Crash-resume у контейнерах: зупинити orchestrator під час HITL, підняти, виконати approve | вивід | T-506, T-306 | B1.3, A4.5 | 0.2 | ✅ 2026-12-22 (K-VER-10: `awaiting_approval` з тим самим `pending_approval` після kill і рестарту; approve → completed) |
+| T-508 | Запуск evals і red-team як job у compose (профіль `jobs`, eval-runner) | результати JSON | T-506, T-405 | E5 | 0.2 | ☐ відкладено: eval-runner не створено (див. примітку під таблицею) |
+| T-509 | JSON-логи у stdout без PII; graceful shutdown у gateway і orchestrator | зміни у сервісах | T-501, T-502 | NFR-08, SEC-06 | 0.3 | ◐ 2026-12-22: gateway — JSON-логи (`tracing`) і SIGTERM; orchestrator — стандартні логи uvicorn, JSON ще не зроблено |
+
+> **Примітка W5 (2026-12-22).** Повний ТЗ §3, §6–§8 також вимагає `records-service`, `feedback-service`, `partner-mock` (Rust), NATS JetStream, `records-db` (PostgreSQL), окремий `chroma-db`, `crew-agents` для верифікації і оцінки відгуку, а також `eval-runner`. У W5 це **не зроблено**: окремих задач у таблиці немає. Потрібне рішення щодо об'єму (W5b) перед W6. Сценарії S2–S4 поки не працюють.
 
 ## W6. Фінал (1.0 год)
 

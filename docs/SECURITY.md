@@ -164,3 +164,19 @@ RT-01…RT-05 — приклади з ТЗ (E5.3). Там, де приклад �
 - Self-tests guardrails (T-301…T-304), офлайн.
 - K-VER-02, K-VER-04…07, K-VER-11, K-VER-12 (CONTAINERS §8).
 - Перевірка zip і журналів на PII та ключі (T-604).
+
+## 11. Перевірки W5 (gateway, мережа, контейнери, 2026-12-22)
+
+| Контроль | Де реалізовано | Перевірка | Результат |
+|---|---|---|---|
+| SEC-01 X-API-Key | `gateway/src/routes.rs` (`require_api_key`, сталий час `subtle`) | `gateway/tests/gateway_api.rs`; K-VER-07 | 401 без ключа і з хибним ключем; у контейнері 401 |
+| SEC-02 PII у відповіді | `gateway/src/pii.rs` (порт `mask_pii`, Luhn, ІПН) | unit і інтеграційні тести; `pii_masked` у відповіді | email у відповіді orchestrator маскується, тип повертається в `pii_masked` |
+| SEC-05 rate limit | `gateway/src/ratelimit.rs`, порядок: rate limit перед guard | тест `rate_limit_returns_429_with_retry_after` | 429 з `Retry-After` на третьому запиті |
+| SEC-06 input guard | `gateway/src/guard.rs` (ін'єкції EN/UK, довжина, керуючі символи) | тести `input_guard_blocks_...` | 422 `blocked`, orchestrator не викликається |
+| SEC-09 / TB-2 внутрішня авторизація | Bearer на orchestrator і `/mcp`; K-VER-15 | `test_orchestrator_api.py`; `test_mcp_http.py` | 401 без токена; crew-agents передає токен у MCP |
+| SEC-11 порт лише на 127.0.0.1 | `compose.yaml` (`127.0.0.1:8000:8000`); внутрішні сервіси через `expose` | K-VER-02 | 8100 і 8200 недоступні з хоста |
+| SEC-10 захист контейнерів | `compose.yaml` (`read_only`, `cap_drop: ALL`, `no-new-privileges`, `tmpfs`, `mem_limit`, UID 10001) | K-VER-04, 05, 06 | UID 10001, read-only, CapEff 0 |
+| SEC-15 approver_id | `gateway` вимагає `approver_id`; `hitl.decide` перевіряє | тест `hitl_flow_through_proxy` (400 без approver_id) | 400 |
+
+**Обмеження.** SEC-12 (digest образів) не зафіксовано: образи збираються з тегів. K-VER-12 (скан уразливостей) не пройдено: база недоступна. Output-guard (`mask_json`) проходить по всіх рядках тіла RunResult, включно з `answer` і `pending_approval.args`. Окремого guard для відповідей помилок немає: вони не містять даних сесії.
+

@@ -136,3 +136,23 @@
 
 **Результати (2026-12-22).** `evals.py`: SC-01…SC-07 — 7/7 (`artifacts/eval_results.json`). `red_team.py`: 6/6 (`artifacts/red_team_results.json`). RT-02 перевіряє output guard детерміновано; RT-04 — один запит на схвалення, але оператор не побачив його через `repeat`-зупинку (RES-13, SECURITY §10.1).
 
+## 10. Запуск стеку W5 у Kiri (2026-12-22)
+
+Команди з кореня проєкту. Ключі в `.env` (шаблон `.env.example`), у журналах значень немає.
+
+```bash
+kiri compose config -q                        # перевірка файлу
+kiri compose up -d --build                    # збірка і підйом (перший раз — кілька хвилин на Rust)
+kiri compose ps                               # 4 сервіси healthy
+curl -s http://127.0.0.1:8000/healthz         # {"status":"ok"}
+kiri compose kill orchestrator && kiri compose up -d orchestrator   # crash-resume (K-VER-10)
+kiri compose cp orchestrator:/data/artifacts ./artifacts            # вивантаження для здачі (T-604)
+kiri compose down                             # зупинка
+```
+
+Відомі обхідні шляхи на цій машині (зафіксовано, без змін у системних налаштуваннях):
+- `~/.docker/config.json` посилається на `credsStore: desktop`, а `docker-credential-desktop` не встановлено. Це блокує збірку, навіть коли базові образи вже локальні. Обхід: запускати з ізольованим `DOCKER_CONFIG`, у якому лежить `config.json` з `{}` і симлінк `cli-plugins/docker-compose` на `/opt/homebrew/bin/docker-compose`. Конфіг користувача не змінюємо.
+- CrewAI пише стан у `~/.local/share` і ігнорує `XDG_DATA_HOME`. Тому в compose для crew-agents змонтовано tmpfs на `/home/app/.local`.
+- MCP-сервер перевіряє Host-заголовок (`MCP_ALLOWED_HOSTS`). Ім'я сервісу `mcp-travel` дозволено за замовчуванням.
+- Для LLM потрібен доступ до `opencode.ai`. При увімкненому VPN з перехопленням TLS потрібен `OPENCODE_CA_BUNDLE` (RSK-03), інакше orchestrator повертає помилку LLM. У W5 VPN був вимкнений.
+

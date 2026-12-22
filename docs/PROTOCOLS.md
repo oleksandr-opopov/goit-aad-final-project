@@ -102,7 +102,7 @@ Output guard не виконується в оркестраторі: відпо
 | `convert_currency` | `amount: float` (>0, ≤1e9, скінченне); `from_currency`, `to_currency` ∈ {UAH, USD, EUR, PLN} | сума у валюті цільової | читання |
 | `get_city_info` | `city: str` | країна, валюта, часовий пояс | читання |
 | `search_knowledge` | `query: str` (3–200); `top_k: int` (1–5, за замовчуванням 3) | список `{doc_id, title, text}` | читання (RAG) |
-| `book_hotel` | `hotel_name: str` (є в каталозі); `check_in: str` (YYYY-MM-DD, у майбутньому); `nights: int` (1–30); `total_cost: float` (≥0, скінченне) | `{booking_id: "BK-NNNN", hotel, check_in, nights, total_cost, currency}` | **ризикова фінансова дія, лише після HITL** |
+| `book_hotel` | `city: str`; `nights: int` (1–30); `total_cost_eur: float` (має дорівнювати `nights × 100`) | `{booking_id: "BK-…", city, nights, total_cost_eur, state: "confirmed"}` (факт коду `mcp_server.py`, перевірено W5) | **ризикова фінансова дія, лише після HITL** |
 
 ### 4.2 Resources
 
@@ -121,6 +121,7 @@ Output guard не виконується в оркестраторі: відпо
 ### 4.4 Транспорти
 
 - **stdio** (розробка і тести, P-04): `MultiServerMCPClient({"travel": {"transport": "stdio", "command": "python", "args": ["mcp_server.py"]}})`. README `langchain-mcp-adapters` зазначає, що stdio призначений для застосунків на машині користувача. Тому в контейнерах його не використовуємо.
+- **Захист HTTP-сервера (W5).** `/mcp` вимагає `Authorization: Bearer <SERVICE_TOKEN>` (без токена — 401). `/healthz` відкритий. Host-заголовок перевіряється allow-list'ом `MCP_ALLOWED_HOSTS` (за замовчуванням `mcp-travel:*,localhost:*,127.0.0.1:*`); без цього клієнт з іменем сервісу отримує 421.
 - **streamable HTTP** (контейнер, P-03): `{"transport": "http", "url": "http://mcp-travel:8200/mcp", "headers": {"Authorization": "Bearer …"}}`. README адаптера: клієнтський транспорт `http` (або `streamable_http`) підтримує заголовки; для stdio заголовків немає.
 - **Сервер у контейнері.** У гілці `mcp` 1.x transport `streamable-http` (назву перевірити при T-503 за сигнатурою `FastMCP.run`).
 

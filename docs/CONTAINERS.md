@@ -26,9 +26,9 @@
 
 | ID | Сервіс (папка) | Dockerfile | Роль | Порти | Томи | Залежить від (healthy) | Мережі | Користувач |
 |---|---|---|---|---|---|---|---|---|
-| K-01 | `gateway` (`gateway/`) | `gateway/Dockerfile` | REST-шлюз (FastAPI): API-ключ, input guard, rate limit, output guard, проксі | `127.0.0.1:8000` (єдиний опублікований порт) | — | K-02 | `edge`, `internal` | `app` (10001) |
+| K-01 | `gateway` (`gateway/`, Rust) | `gateway/Dockerfile` | REST-шлюз (axum): API-ключ, input guard, rate limit, output guard, проксі | `127.0.0.1:8000` (єдиний опублікований порт) | — | K-02 | `edge`, `internal` | `app` (10001) |
 | K-02 | `orchestrator` (`orchestrator/`) | `orchestrator/Dockerfile` | LangGraph MAS, внутрішній REST, HITL, trajectory, LangSmith | `expose: 8100` | `agent-state` → `/data/state`; `artifacts` → `/data/artifacts` | K-03 | `internal`, `egress` | `app` |
-| K-03 | `mcp-travel` (`mcp-travel/`) | `mcp-travel/Dockerfile` | MCP-сервер (streamable HTTP, шлях `/mcp`): tools, resources, prompts, RAG | `expose: 8200` | `kb-data` → `/data/chroma_db` | — | `internal` | `app` |
+| K-03 | `mcp-travel` (`mcp-travel/`) | `mcp-travel/Dockerfile` | MCP-сервер (streamable HTTP, шлях `/mcp`, Bearer): tools, resources, prompts, RAG (поки в пам'яті; ChromaDB — T-105) | `expose: 8200` | — (том `kb-data` з'явиться з T-105) | — | `internal` | `app` |
 | K-04 | `eval-runner` (`eval-runner/`, профіль `jobs`) | `eval-runner/Dockerfile` | запуск `evals.py` і `red_team.py` проти gateway | — | `artifacts` → `/data/artifacts` | K-01 | `internal` | `app` |
 | K-05 | `crew-agents` (`crew-agents/`; лише W2b, Q-08) | `crew-agents/Dockerfile` | researcher-крю (CrewAI), внутрішній REST (P-10) | `expose: 8300` | — | K-03 | `internal`, `egress` | `app` |
 
@@ -40,9 +40,9 @@
 
 | Образ | Базовий | Що копіюється з кореня | Залежності (`<назва>/requirements.txt`) |
 |---|---|---|---|
-| gateway | `python:3.13-slim` (тег; digest при здачі) | `gateway/app.py`, `guardrails.py` | `fastapi`, `uvicorn`, `httpx`, `pydantic` |
+| gateway | `rust:1.100-slim` (збірка і запуск; **відхилення від TZ §4**: `debian:bookworm-slim` не запускає бінарник, зібраний на trixie: `GLIBC_2.38`) | `gateway/Cargo.toml`, `gateway/Cargo.lock`, `gateway/src/` | Cargo: axum 0.8, reqwest 0.13, fancy-regex, subtle, tokio |
 | orchestrator | те саме | `orchestrator/app.py`, `mas_langgraph.py`, `hitl.py`, `guardrails.py`, `trajectory_logger.py`, `observability.py`, `tools_legacy.py` | `langgraph`, `langgraph-checkpoint-sqlite`, `aiosqlite`, `langchain`, `langchain-core`, `langchain-openai`, `langchain-google-genai`, `langchain-mcp-adapters`, `langsmith`, `pydantic`, `fastapi`, `uvicorn`, `httpx` |
-| mcp-travel | те саме | `mcp_server.py`, `tools_legacy.py` | `mcp>=1.20,<2`, `chromadb`, `pydantic` |
+| mcp-travel | `python:3.13-slim` | `mcp_server.py` (RAG у пам'яті, `tools_legacy.py` не потрібен) | `mcp==1.30.0`, `pydantic`, `uvicorn` (`mcp-travel/requirements.txt`) |
 | eval-runner | те саме | `eval-runner/run.py`, `evals.py`, `red_team.py`, `observability.py` | `httpx`, `pydantic`, `langsmith` |
 | crew-agents (W2b) | те саме | `crew-agents/app.py`, `crew-agents/crew_researcher.py` | `crewai==1.15.54`, `crewai-tools[mcp]`, `fastapi`, `uvicorn`, `httpx` |
 
@@ -69,7 +69,7 @@ Python 3.13: з 3.15 не встановлюється `onnxruntime` (ДЗ1). Б
 
 ## 6. Конфігурація
 
-Значення беруться з `.env` через `env_file` у `compose.yaml` (з `required: false`). В образи нічого не вбудовується. Внутрішні адреси й шляхи (`*_URL`, `*_PATH`, `CHROMA_PATH`) задаються в `compose.yaml`, а не в `.env`. Нижче — імена змінних; шаблон значень — `.env.example`.
+Значення беруться з `.env` через інтерполяцію `${VAR:-}` у `compose.yaml` **по сервісах**, а не через `env_file`: кожен контейнер отримує лише свої секрети (mcp-travel не бачить ключа LLM). Порожнє значення зупиняє сервіс при старті (fail-closed). В образи нічого не вбудовується. Внутрішні адреси й шляхи (`*_URL`, `*_PATH`, `CHROMA_PATH`) задаються в `compose.yaml`, а не в `.env`. Нижче — імена змінних; шаблон значень — `.env.example`.
 
 | Сервіс | Змінні з `.env` | Задаються в `compose.yaml` |
 |---|---|---|
@@ -160,3 +160,30 @@ docker compose down                                  # зупинка
 | Резолв CrewAI (uv, Python 3.13) | `uv pip compile` для crewai і crewai-tools[mcp] | crewai 1.15.54, crewai-tools 1.15.54, mcp 1.30.0, openai 2.54.0, pydantic 2.14.4 |
 | Резолв разом | `uv pip compile` для всіх пакетів | 175 пінів, без конфліктів |
 | Збірка образів, запуск, K-VER | не виконано | чекає Q-11 і дозволу на завантаження образу |
+
+## 12. Результати W5 у Kiri (2026-12-22)
+
+Стек: `kiri compose up -d --build` з кореня; сервіси gateway, orchestrator, mcp-travel, crew-agents. Команди виконано з ізольованим `DOCKER_CONFIG` (див. OPERATIONS §W5: на машині немає `docker-credential-desktop`).
+
+| ID | Результат | Факт |
+|---|---|---|
+| K-VER-01 | ✅ | `kiri compose ps`: 4 сервіси `healthy` |
+| K-VER-02 | ✅ | `curl 127.0.0.1:8100` і `:8200` → connection refused |
+| K-VER-03 | ✅ | `GET /healthz` → 200 `{"status":"ok"}` |
+| K-VER-04 | ✅ | `id -u` → 10001 у gateway, orchestrator, mcp-travel |
+| K-VER-05 | ✅ | `touch /x` → Read-only file system |
+| K-VER-06 | ✅ | `CapEff: 0000000000000000` (gateway, orchestrator) |
+| K-VER-07 | ✅ | POST без `X-API-Key` → 401 `unauthorized` |
+| K-VER-08 | ✅ | погода «Яка погода в Парижі на 2 дні?» → 200, `completed`, `tools_called: ["get_weather"]`, 3.5 с (LLM OpenCode Go, VPN вимкнено) |
+| K-VER-09 | ✅ | бронювання → `awaiting_approval` (`book_hotel`, `city=Paris`, `nights=2`, `total_cost_eur=200`) → approve → `completed`; `approval_log.jsonl` містить `approver_id` |
+| K-VER-10 | ✅ | `kiri compose kill orchestrator` → `up -d` → GET сесії → `awaiting_approval` з тим самим `pending_approval`; далі approve |
+| K-VER-11 | ✅ | orchestrator: `langgraph 1.3.5` є, `chromadb` немає; gateway — Rust-образ без Python |
+| K-VER-12 | ✗ | `kiri scan --json hw3-gateway:dev` → `Could not update the vulnerability database` (мережа до баз Grype). Повторити, коли буде доступ до бази |
+| K-VER-13 | ✅ (config) | `kiri compose config`, `docker-compose config` (Compose 5.8.1), `podman compose config` → rc=0. `up` у Docker і Podman не виконано (Docker Desktop не запущено; Podman-стек не піднімали) |
+| K-VER-14 | ✅ | `touch /data/state/x` від UID 10001 → успіх; `kiri compose cp` для `agent_state.db` і `artifacts/` → успіх (T-604) |
+| K-VER-15 | ✅ | gateway → `orchestrator:8100` без Bearer → 401. Перевірка через `curl` (у gateway немає Python, як у CONTAINERS §8) |
+
+Додатково: запит «Які правила в'їзду до Шенгену…» через gateway пройшов researcher-крю у контейнері (`agents_used: ["researcher"]`, `tools_called: ["search_knowledge"]`, відповідь з `doc_id`). Це підтверджує Bearer-виклик MCP з crew-agents.
+
+**Не входить у цей W5** (див. TASKS, примітка під W5): `records-service`, `feedback-service`, `partner-mock`, NATS, `records-db`, окремий `chroma-db`, `eval-runner` і профіль `jobs`.
+
