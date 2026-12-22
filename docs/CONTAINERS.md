@@ -206,7 +206,14 @@ docker compose down                                  # зупинка
 | Верифікація у партнера (S3) | ✅ | `partner-mock` GET `…/tracking` → `active`; кроки `order/payment/post_booking/tracking` записані в `records.verification_events` зі статусом `ok` |
 | Оцінка відгуку крю (S4) | ✅ | `POST /v1/feedback` → `status: scored`, `score: 5`, `injection_suspected: false`; ін'єкція → 422 `blocked` |
 | K-VER-01, 02, 03, 04, 05, 07, 15 після змін W5b | ✅ | 9 сервісів `healthy`; внутрішні порти (8100, 8200, 8400, 8500, 8600, 4222, 5432) з хоста закриті; `touch /x` → Read-only; UID 10001; без ключа → 401; gateway→orchestrator без Bearer → 401 |
-| K-VER-06, 08…14 після змін W5b | ✗ не повторено | не виконано в цій сесії |
+| K-VER-06 | ✅ | `CapEff: 0000000000000000` у gateway |
+| K-VER-08 | ✅ | погода → 200, `completed`, `tools_called: [get_weather]`; у томі `agent-state` є `agent_state.db` (+ WAL) |
+| K-VER-09 | ✅ | бронювання → `awaiting_approval` (`book_hotel`) → approve → `completed`; у `approval_log.jsonl` запис з `approver_id: kver-ops` |
+| K-VER-10 | ✅ | `compose kill orchestrator` → `up -d` → `awaiting_approval`; `pending_approval` до і після рестарту побайтно однаковий |
+| K-VER-11 | ✅ | gateway: немає `pip` і `langgraph`; orchestrator: `langgraph 1.3.5`, немає `chromadb` |
+| K-VER-12 | ✅ (звіт збережено) | `kiri scan --json fp-gateway:dev` → 5441 пакет, 1046 знахідок; звіт `artifacts/scan/gateway.json`. Розбір знахідок не виконано |
+| K-VER-13 | ✅ (config) | `kiri compose config` і `podman compose config` → rc=0; `up` на Podman не виконувався |
+| K-VER-14 | ✅ | UID 10001 пише в `/data/state`; `kiri compose cp orchestrator:/data/state/agent_state.db` → копія отримана |
 
 **LLM.** З вимкненим VPN `OPENCODE_CA_BUNDLE` не потрібен: перевірка сертифіката стандартна, `opencode.ai` відповідає з контейнера. При увімкненому VPN див. OPERATIONS §11.
 
