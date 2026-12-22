@@ -45,6 +45,18 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&bind).await.expect("bind");
     tracing::info!(bind = %bind, "feedback-service listening");
     let state = AppState { pool, token, sink: Arc::new(NatsSink(js)), scorer: Arc::new(scorer) };
+    // релей: переобробка відгуків, що зупинились на шині або на крю (закриває розрив без повтору)
+    let relay_state = state.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            match feedback_service::redrive(&relay_state).await {
+                Ok(n) if n > 0 => tracing::info!(completed = n, "релей: відгуки доведено до scored"),
+                Ok(_) => {}
+                Err(e) => tracing::warn!(error = %e, "релей: помилка БД"),
+            }
+        }
+    });
     axum::serve(listener, app(state)).with_graceful_shutdown(shutdown()).await.expect("serve");
 }
 

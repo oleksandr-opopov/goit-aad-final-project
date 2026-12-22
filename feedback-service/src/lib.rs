@@ -209,6 +209,81 @@ pub async fn connect_pool(host: String, port: u16, db: String, user: String, pas
     PgPoolOptions::new().max_connections(5).connect_with(opts).await
 }
 
+/// Релей (закриває розрив: статуси event_pending і quality_pending раніше ніхто не переобробляв).
+/// Доводить до scored відгуки, що зупинились через шину або crew-agents. Повертає кількість завершених.
+/// Відгуки у `submitted` чекаємо 10 хв: живий запит ще може оцінювати (таймаут крю 150 с).
+pub async fn redrive(st: &AppState) -> Result<usize, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT f.id, f.text, f.session_id, q.score, q.explanation, q.injection_suspected \
+         FROM feedback f LEFT JOIN quality_scores q ON q.feedback_id = f.id \
+         WHERE f.status IN ('quality_pending', 'event_pending') \
+            OR (f.status = 'submitted' AND f.created_at < now() - interval '10 minutes') \
+         ORDER BY f.created_at LIMIT 50",
+    )
+    .fetch_all(&st.pool)
+    .await?;
+    let mut done = 0;
+    for r in rows {
+        let id: Uuid = r.get("id");
+        let text: String = r.get("text");
+        let session: Option<String> = r.get("session_id");
+        let stored = r.get::<Option<i16>, _>("score").map(|score| Quality {
+            score,
+            explanation: r.get::<Option<String>, _>("explanation").unwrap_or_default(),
+            injection_suspected: r.get::<Option<bool>, _>("injection_suspected").unwrap_or(false),
+        });
+        if settle(st, id, &text, session.as_deref(), stored).await {
+            done += 1;
+        }
+    }
+    Ok(done)
+}
+
+/// Доводить відгук до scored: публікує feedback.submitted (якщо оцінки ще немає і подія не пішла),
+/// оцінює через крю, зберігає оцінку і публікує quality.scored. Кожен збій фіксує статус для наступного проходу.
+async fn settle(st: &AppState, id: Uuid, text: &str, session_id: Option<&str>, stored: Option<Quality>) -> bool {
+    let quality = match stored {
+        Some(q) => q,
+        None => {
+            let submitted = Envelope::new("feedback.submitted", json!({"feedback_id": id, "session_id": session_id}));
+            if st.sink.publish("feedback.submitted", &submitted).await.is_err() {
+                let _ = set_status(&st.pool, id, "event_pending").await;
+                return false;
+            }
+            match st.scorer.score(id, text).await {
+                Ok(q) => {
+                    let saved = sqlx::query(
+                        "INSERT INTO quality_scores (feedback_id, score, explanation, injection_suspected) \
+                         VALUES ($1, $2, $3, $4) ON CONFLICT (feedback_id) DO NOTHING",
+                    )
+                    .bind(id)
+                    .bind(q.score)
+                    .bind(&q.explanation)
+                    .bind(q.injection_suspected)
+                    .execute(&st.pool)
+                    .await;
+                    if saved.is_err() {
+                        return false;
+                    }
+                    q
+                }
+                Err(e) => {
+                    tracing::warn!(feedback_id = %id, error = %e, "крю оцінки ще недоступне, повтор у релеї");
+                    let _ = set_status(&st.pool, id, "quality_pending").await;
+                    return false;
+                }
+            }
+        }
+    };
+    let scored = Envelope::new("quality.scored", json!({"feedback_id": id, "score": quality.score,
+        "injection_suspected": quality.injection_suspected}));
+    if st.sink.publish("quality.scored", &scored).await.is_err() {
+        let _ = set_status(&st.pool, id, "event_pending").await;
+        return false;
+    }
+    set_status(&st.pool, id, "scored").await.is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
