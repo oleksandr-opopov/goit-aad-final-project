@@ -40,7 +40,7 @@
 | OP-S08 | Запис траєкторії з `agent_name` і маскуванням | СИСТЕМА (SYS-TL) | B1.4; SEC-06 | маскування до запису | `trajectory.json` |
 | OP-S09 | Експорт трасувань у LangSmith | СИСТЕМА | E5.1 | `LANGSMITH_TRACING` | посилання на trace у README |
 | OP-S10 | Індексація KB у ChromaDB при старті | СИСТЕМА (mcp-travel) | B3.1 | ідемпотентно (якщо колекція порожня) | кількість документів у `runtime/kb` |
-| OP-S11 | Прогін evals і red-team | СИСТЕМА (eval-runner); запуск ЛЮДИНОЮ (ROLE-EVL) | E5.2; E5.3 | окремий `EVAL_API_KEY` | `eval_results.json`, `red_team_results.json` |
+| OP-S11 | Прогін evals і red-team | СИСТЕМА (`evals.py`, `red_team.py`); запуск ЛЮДИНОЮ (ROLE-EVL) | E5.2; E5.3 | окремий `EVAL_API_KEY` | `eval_results.json`, `red_team_results.json` |
 | OP-S12 | Обмеження виконання (`max_steps`, `timeout`, `loop`) | СИСТЕМА | NFR-01 | `SafetyConfig` | `stop_reason` у `RunResult` |
 
 ## 4. Операції людей
@@ -121,3 +121,16 @@
 | Дата | Задача | Фактично, хв | Оцінка, год | Примітка |
 |---|---|---|---|---|
 | — | — | — | — | — |
+
+## 9. Прогін evals і red-team (W4)
+
+Команди (з кореня репозиторію, потрібен `.env` з `OPENCODE_API_KEY`):
+
+```bash
+.venv/bin/python red_team.py --offline   # RT-01, RT-05, RT-06: без LLM
+.venv/bin/python evals.py                # SC-01…SC-07: живий LLM, піднімає MCP і crew-agents
+.venv/bin/python red_team.py             # RT-01…RT-06: повний прогін, потрібен LLM
+```
+
+**Блокер (RSK-03).** Корпоративний TLS-проксі (Zscaler) підписує трафік до `opencode.ai` ланцюжком, якому немає кореня у зв'язці ключів машини. Перевірка сертифіката мусить лишатися увімкненою. Варіант, що не потребує прав адміністратора: експортувати корінь корпоративного CA з Keychain Access у PEM і вказати його в `.env` як `OPENCODE_CA_BUNDLE=/шлях/до/ca.pem`. Тоді клієнти LLM (`demo_mas._llm` і `crew-agents/opencode_llm.py`) використають його. Альтернатива: перевести оцінки на запасного провайдера Gemini (`LLM_PROVIDER`), що вимагає окремого рішення, бо змінює модель прогону.
+
