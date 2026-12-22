@@ -90,7 +90,7 @@
 | T-505 | `compose.yaml` у корені: сервіси, мережі `edge`/`internal`/`egress`, named volumes, healthchecks, `read_only`, `cap_drop`, `mem_limit`; `config` проходить у Kiri, Docker Compose і Podman | compose-файл | T-504 | USR-15 | 0.3 | ✅ 2026-12-22 (`profiles: [jobs]` поки немає, бо немає eval-runner) |
 | T-506 | Запуск: `kiri compose up -d --build` з тим самим файлом; smoke на 127.0.0.1:8000; K-VER-01…15 (CONTAINERS §8) | записані результати (CONTAINERS §12) | T-505 | USR-03, USR-15 | 0.6 | ◐ 2026-12-22: Kiri ✅; K-VER-01…11, 13–15 ✅; K-VER-12 ✗ (база уязвимостей недоступна); `docker compose up` не запускали (Docker Desktop не запущено) |
 | T-507 | Crash-resume у контейнерах: зупинити orchestrator під час HITL, підняти, виконати approve | вивід | T-506, T-306 | B1.3, A4.5 | 0.2 | ✅ 2026-12-22 (K-VER-10: `awaiting_approval` з тим самим `pending_approval` після kill і рестарту; approve → completed) |
-| T-508 | Запуск evals і red-team як job у compose (профіль `jobs`, eval-runner) | результати JSON | T-506, T-405 | E5 | 0.2 | ☐ відкладено: eval-runner не створено (див. примітку під таблицею) |
+| T-508 | Запуск evals і red-team як job у compose (профіль `jobs`, eval-runner) | результати JSON | T-506, T-405 | E5 | 0.2 | ✅ 2026-12-22: `eval-runner` (профіль `jobs`), SC 7/7, RT 6/6, W5b 7/7 у 10 з 10 |
 | T-509 | JSON-логи у stdout без PII; graceful shutdown у gateway і orchestrator | зміни у сервісах | T-501, T-502 | NFR-08, SEC-06 | 0.3 | ◐ 2026-12-22: gateway — JSON-логи (`tracing`) і SIGTERM; orchestrator — стандартні логи uvicorn, JSON ще не зроблено |
 
 > **Примітка W5 (2026-12-22).** Повний ТЗ §3, §6–§8 також вимагає `records-service`, `feedback-service`, `partner-mock` (Rust), NATS JetStream, `records-db` (PostgreSQL), окремий `chroma-db`, `crew-agents` для верифікації і оцінки відгуку, а також `eval-runner`. У W5 це **не зроблено**: окремих задач у таблиці немає. Потрібне рішення щодо об'єму (W5b) перед W6. Сценарії S2–S4 поки не працюють.
@@ -99,9 +99,9 @@
 
 | ID | Задача | Результат | Залежить | Вимога | Год | Стан |
 |---|---|---|---|---|---|---|
-| T-601 | `README.md` у корені: архітектура (діаграма), MCP-опис, запуск (локально і в контейнерах), аналіз результатів, посилання на trace, матриця OWASP, немітиговане | `README.md` | T-405, T-506 | GEN-06 | 0.4 | ☐ |
+| T-601 | `README.md` у корені: архітектура (діаграма), MCP-опис, запуск (локально і в контейнерах), аналіз результатів, посилання на trace, матриця OWASP, немітиговане | `README.md` | T-405, T-506 | GEN-06 | 0.4 | ✅ 2026-12-22 `README.md`: архітектура, MCP, запуск, результати, OWASP, немітиговане |
 | T-602 | Звірка `docs/` з кодом (ролі, allowlist, endpoints, перелік tools) | оновлені файли | усі | USR-04 | 0.2 | ☐ |
-| T-603 | `requirements.txt` у корені (`pip freeze` ядра з `==`); окремі `requirements.txt` у кожному сервісі; digest базового образу при здачі | файли | T-508 | GEN-04, SEC-12 | 0.1 | ☐ |
+| T-603 | `requirements.txt` у корені (`pip freeze` ядра з `==`); окремі `requirements.txt` у кожному сервісі; digest базового образу при здачі | файли | T-508 | GEN-04, SEC-12 | 0.1 | ✅ 2026-12-22: `requirements.txt` (прямі, `==`), `requirements.lock.txt` (125 пакетів), digest базових образів у CONTAINERS §17 |
 | T-604 | Пакування `HW3_<Прізвище>.zip`: root-артефакти; з `runtime/` — `agent_state.db` і `chroma_db/`; `artifacts/`; без `.env`, `.venv`, `__pycache__` | zip | T-601…T-603 | GEN-05 | 0.1 | ☐ |
 | T-605 | Фінальна перевірка: pytest, демо, чеклист REQUIREMENTS, production-чек-лист (COVERAGE §5) | протокол перевірки | T-604 | GEN-07, NFR-08 | 0.2 | ☐ |
 
@@ -144,10 +144,10 @@
 | T-517 | `mcp-travel`: `book_hotel` через partner-mock, коли задано `PARTNER_MOCK_URL` | ✅ у Kiri |
 | T-518 | `compose.yaml`: nats, records-db (+ init-скрипт ролей), records-service, feedback-service, partner-mock | ✅ піднято, всі `healthy` |
 | T-519 | Перейменування префікса `hw3` → `fp` | ✅ код, конфіги, документація |
-| T-520 | `eval-runner` (T-508): job у профілі `jobs`; `evals.py` і `red_team.py` у compose через `EVAL_TARGET=compose` (MCP і крю за URL) | ✅ SC-01…07 — 7/7; RT-01…06 — 5/6, RT-04 `not_exercised` (RES-13) |
+| T-520 | `eval-runner` (T-508): job у профілі `jobs`; `evals.py` і `red_team.py` у compose через `EVAL_TARGET=compose` (MCP і крю за URL) | ✅ SC-01…07 — 7/7; RT-01…06 — 6/6 (RT-04 задіяно з першої спроби після виправлення RES-13) |
 | T-521 | ChromaDB (T-105) | ✅ зроблено |
 | T-522 | Повторний прогін K-VER-01…15 і S2/S3/S4 у `fp-travel` | ✅ S2/S3/S4 і K-VER-01…15 (K-VER-12 — звіт є, розбір і K-VER-13 на Podman `up` відкриті) |
-| T-523 | Приймання W5b як повторюваний eval: `eval_w5b.py` (S2.1–S4.2 через HTTP, `artifacts/eval_w5b.json`) | ✅ 7/7 у двох прогонах; один прогін з 3 впав на S2.1 (LLM не викликав `book_hotel`, див. CONTAINERS §14) |
+| T-523 | Приймання W5b як повторюваний eval: `eval_w5b.py` (S2.1–S4.2 через HTTP, `artifacts/eval_w5b.json`) | ✅ 7/7 у 10 з 10 прогонів після виправлення S2.1 (перший крок бронювання вимагає виклику інструмента); до виправлення 2 збої у 16 прогонах |
 | T-524 | Тест вибору цілі оцінок `test_eval_target.py` (локальна і compose-гілка, без підпроцесів) | ✅ 3 тести, корінь 109 passed |
 | T-525 | Інтеграційний тест `records-service/tests/apply.rs`: повтор події не змінює БД | ✅ проти PostgreSQL 16 (тимчасовий контейнер); позначено `#[ignore]`, запуск `cargo test -- --ignored` з `RECORDS_TEST_DB_*` |
 | T-527 | Трасування крю: LLM- і tool-runs (`opencode_chat`, `search_knowledge`), контекст з orchestrator заголовками LangSmith, env LangSmith у `crew-agents` | ✅ у LangSmith: `researcher_crew` вкладено в `researcher`; `quality_crew` з LLM; тести `crew-agents/tests/test_tracing.py` (2) |
