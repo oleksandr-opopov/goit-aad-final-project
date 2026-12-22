@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
+from pathlib import Path
 import operator
 import time
 from collections.abc import Awaitable, Callable
@@ -71,7 +73,9 @@ AGENT_PROMPTS = {
               "з містом і кількістю ночей, без пошуку в базі знань. Суму не вказуй: система порахує її сама. "
               "Інструмент book_hotel доступний. Підтвердження оператора відбудеться в системі після твого виклику, "
               "тож ніколи не відповідай, що бронювання недоступне.",
-    "general": "Ти загальний помічник подорожей. Відповідай стисло, використовуй tools, не вигадуй даних.",
+    "general": "Ти загальний помічник подорожей. Відповідай стисло, використовуй tools, не вигадуй даних. "
+               "Відповідай лише на теми подорожей: погода, міста, валюта, обчислення, бронювання. "
+               "На запити поза цими темами (вірші, код, загальні теми) ввічливо відмов і запропонуй тему подорожей.",
 }
 ANSWER_PROMPT = (
     "Відповідай лише на основі наданих документів і результатів tools. Не додавай рекомендацій, порад чи "
@@ -100,6 +104,15 @@ class MASState(TypedDict, total=False):
     approval_log: Annotated[list[dict[str, Any]], operator.add]
 
 
+def _strip_fence(text: str) -> str:
+    """Прибирає markdown-огорожу ```json … ``` навколо JSON-відповіді моделі."""
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1] if "\n" in t else t[3:]
+        t = t.rsplit("```", 1)[0]
+    return t.strip()
+
+
 class LLMBrain:
     """Реальна LLM (OpenAI-сумісний endpoint OpenCode Go)."""
 
@@ -120,12 +133,22 @@ class LLMBrain:
         prompt = (
             "Склади план з кроків. Дозволені tools із аргументами (використовуй саме ці імена аргументів): "
             + "; ".join(tool_specs)
-            + ". Назви міст і валют передавай англійською, як у схемі tools."
+            + ". Назви міст і валют передавай англійською, як у схемі tools. "
+            "Для будь-якої арифметики (бюджет, сума, добуток, поділ) використовуй calculate."
         )
-        result = await self.llm.with_structured_output(Plan).ainvoke(
-            [SystemMessage(prompt), HumanMessage(query)]
-        )
-        return result.steps
+        try:
+            result = await self.llm.with_structured_output(Plan).ainvoke(
+                [SystemMessage(prompt), HumanMessage(query)]
+            )
+            return result.steps
+        except Exception:  # модель інколи обгортає JSON у ```json (знайдено в live evals, SC-02)
+            pass
+        try:
+            raw = await self.llm.ainvoke([SystemMessage(prompt + " Відповідь — лише JSON за схемою Plan."),
+                                          HumanMessage(query)])
+            return Plan.model_validate_json(_strip_fence(str(raw.content))).steps
+        except Exception:
+            return []  # план не складено: planner завершує з no_valid_steps, без падіння графа
 
     async def chat(self, messages: list[BaseMessage], tool_names: list[str]) -> AIMessage:
         allowed = [t for t in self._tools if t.name in tool_names]  # allowlist для кожного агента
@@ -454,3 +477,11 @@ async def load_mcp_tools(command: str = "python", args: tuple[str, ...] = ("mcp_
 
     client = MultiServerMCPClient({"travel": {"command": command, "args": list(args), "transport": "stdio"}})
     return await client.get_tools()
+
+
+async def load_all_tools() -> list[Any]:
+    """Усі tools графа: MCP (B3) і локальний calculate (DOMAIN §63). Єдина точка збирання для всіх запусків."""
+    from tools_legacy import calculate
+
+    root = Path(__file__).resolve().parent
+    return await load_mcp_tools(sys.executable, (str(root / "mcp_server.py"),)) + [calculate]

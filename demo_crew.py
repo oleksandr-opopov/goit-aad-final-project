@@ -12,7 +12,7 @@ from pathlib import Path
 from langgraph.checkpoint.memory import MemorySaver
 
 from demo_mas import _llm
-from mas_langgraph import LLMBrain, build_graph, load_mcp_tools, run_query
+from mas_langgraph import LLMBrain, build_graph, load_all_tools, run_query
 from services import ROOT, crew_stack
 from trajectory_logger import TrajectoryLogger
 
@@ -25,7 +25,7 @@ QUERIES = [
 
 
 async def run(research) -> list[str]:
-    tools = await load_mcp_tools(sys.executable, (str(ROOT / "mcp_server.py"),))
+    tools = await load_all_tools()
     log = TrajectoryLogger(ROOT / "artifacts" / "trajectory_crew.json")
     graph = build_graph(LLMBrain(_llm(), tools), tools, checkpointer=MemorySaver(), log=log, research_fn=research)
     lines = ["Researcher через crew-agents (порт 8300), MCP по HTTP (порт 8200)", ""]

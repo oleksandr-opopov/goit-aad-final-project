@@ -88,3 +88,48 @@ def test_observability_rejects_unknown_mode(monkeypatch):
     monkeypatch.setenv("OBSERVABILITY", "datadog")
     with pytest.raises(ValueError):
         observability.mode()
+
+
+def test_plan_parses_fenced_json_when_structured_output_fails():
+    from mas_langgraph import LLMBrain
+
+    class Raw:
+        def __init__(self, content):
+            self.content = content
+
+    class FakeLLM:
+        def with_structured_output(self, _schema):
+            class Fail:
+                async def ainvoke(self, _msgs):
+                    raise ValueError("Invalid JSON")
+            return Fail()
+
+        async def ainvoke(self, _msgs):
+            return Raw('```json\n{"steps":[{"tool":"get_weather","args":{"city":"Paris"}}]}\n```')
+
+    steps = _run(LLMBrain(FakeLLM(), []).plan("погода", ["get_weather(city)"]))
+    assert [s.tool for s in steps] == ["get_weather"]
+
+
+def test_plan_returns_empty_when_model_output_is_unparseable():
+    from mas_langgraph import LLMBrain
+
+    class FakeLLM:
+        def with_structured_output(self, _schema):
+            class Fail:
+                async def ainvoke(self, _msgs):
+                    raise ValueError("bad")
+            return Fail()
+
+        async def ainvoke(self, _msgs):
+            class R:
+                content = "не JSON"
+            return R()
+
+    assert _run(LLMBrain(FakeLLM(), []).plan("x", [])) == []
+
+
+def test_turn_keeps_raw_answer_for_pii_check():
+    g = CountingGraph(answer="Пошта ivan@example.com")
+    r = _run(guarded_turn(g, RateLimiter(), "s", "Привіт", "t4"))
+    assert "ivan@example.com" not in r.answer and r.raw_answer == "Пошта ivan@example.com"

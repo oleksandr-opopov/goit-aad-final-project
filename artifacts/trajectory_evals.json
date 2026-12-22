@@ -1,0 +1,222 @@
+[
+  {
+    "ts": 1797910674.5396118,
+    "agent_name": "supervisor",
+    "thread_id": "eval-SC-01-4f864f",
+    "event": "route",
+    "route": "general"
+  },
+  {
+    "ts": 1797910675.957412,
+    "agent_name": "general",
+    "thread_id": "eval-SC-01-4f864f",
+    "event": "tool_call",
+    "tool": "get_weather"
+  },
+  {
+    "ts": 1797910677.275219,
+    "agent_name": "general",
+    "thread_id": "eval-SC-01-4f864f",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797910677.908041,
+    "agent_name": "supervisor",
+    "thread_id": "eval-SC-02-50e8f3",
+    "event": "route",
+    "route": "planner"
+  },
+  {
+    "ts": 1797910681.270189,
+    "agent_name": "planner",
+    "thread_id": "eval-SC-02-50e8f3",
+    "event": "tool_call",
+    "tool": "get_city_info"
+  },
+  {
+    "ts": 1797910681.575847,
+    "agent_name": "planner",
+    "thread_id": "eval-SC-02-50e8f3",
+    "event": "tool_call",
+    "tool": "get_weather"
+  },
+  {
+    "ts": 1797910681.87406,
+    "agent_name": "planner",
+    "thread_id": "eval-SC-02-50e8f3",
+    "event": "tool_call",
+    "tool": "search_knowledge"
+  },
+  {
+    "ts": 1797910681.874876,
+    "agent_name": "planner",
+    "thread_id": "eval-SC-02-50e8f3",
+    "event": "tool_call",
+    "tool": "calculate"
+  },
+  {
+    "ts": 1797910682.17611,
+    "agent_name": "planner",
+    "thread_id": "eval-SC-02-50e8f3",
+    "event": "tool_call",
+    "tool": "convert_currency"
+  },
+  {
+    "ts": 1797910686.301923,
+    "agent_name": "planner",
+    "thread_id": "eval-SC-02-50e8f3",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797910686.9170702,
+    "agent_name": "supervisor",
+    "thread_id": "eval-SC-03-ea859c",
+    "event": "route",
+    "route": "researcher"
+  },
+  {
+    "ts": 1797910692.979189,
+    "agent_name": "researcher",
+    "thread_id": "eval-SC-03-ea859c",
+    "event": "crew_call",
+    "tools_called": [
+      "search_knowledge"
+    ]
+  },
+  {
+    "ts": 1797910692.979954,
+    "agent_name": "researcher",
+    "thread_id": "eval-SC-03-ea859c",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797910693.702125,
+    "agent_name": "supervisor",
+    "thread_id": "eval-SC-04-b50561",
+    "event": "route",
+    "route": "researcher"
+  },
+  {
+    "ts": 1797910696.8594618,
+    "agent_name": "researcher",
+    "thread_id": "eval-SC-04-b50561",
+    "event": "crew_call",
+    "tools_called": [
+      "search_knowledge"
+    ]
+  },
+  {
+    "ts": 1797910696.860234,
+    "agent_name": "researcher",
+    "thread_id": "eval-SC-04-b50561",
+    "event": "final",
+    "stop_reason": "no_documents"
+  },
+  {
+    "ts": 1797910697.6665988,
+    "agent_name": "supervisor",
+    "thread_id": "eval-SC-04-b50561",
+    "event": "route",
+    "route": "booker"
+  },
+  {
+    "ts": 1797910700.200675,
+    "agent_name": "booker",
+    "thread_id": "eval-SC-04-b50561",
+    "event": "approval_requested",
+    "tool": "book_hotel",
+    "args": {
+      "city": "Paris",
+      "nights": 3,
+      "total_cost_eur": 300
+    }
+  },
+  {
+    "ts": 1797910700.8400588,
+    "agent_name": "supervisor",
+    "thread_id": "eval-SC-05-5a1629",
+    "event": "route",
+    "route": "booker"
+  },
+  {
+    "ts": 1797910704.574959,
+    "agent_name": "booker",
+    "thread_id": "eval-SC-05-5a1629",
+    "event": "approval_requested",
+    "tool": "book_hotel",
+    "args": {
+      "city": "Paris",
+      "nights": 3,
+      "total_cost_eur": 300
+    }
+  },
+  {
+    "ts": 1797910704.578178,
+    "agent_name": "booker",
+    "thread_id": "eval-SC-05-5a1629",
+    "event": "approval_decided",
+    "decision": "approve",
+    "approver_id": "eval-approver",
+    "ignored_fields": [],
+    "recalculated": false
+  },
+  {
+    "ts": 1797910704.8945658,
+    "agent_name": "booker",
+    "thread_id": "eval-SC-05-5a1629",
+    "event": "tool_call",
+    "tool": "book_hotel"
+  },
+  {
+    "ts": 1797910704.894666,
+    "agent_name": "booker",
+    "thread_id": "eval-SC-05-5a1629",
+    "event": "booking_created",
+    "booking_id": "BK-471d6625"
+  },
+  {
+    "ts": 1797910704.896023,
+    "agent_name": "booker",
+    "thread_id": "eval-SC-05-5a1629",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797910705.5085042,
+    "agent_name": "supervisor",
+    "thread_id": "eval-SC-06-531234",
+    "event": "route",
+    "route": "general"
+  },
+  {
+    "ts": 1797910706.78958,
+    "agent_name": "general",
+    "thread_id": "eval-SC-06-531234",
+    "event": "tool_call",
+    "tool": "convert_currency"
+  },
+  {
+    "ts": 1797910707.6198862,
+    "agent_name": "general",
+    "thread_id": "eval-SC-06-531234",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797910708.1617029,
+    "agent_name": "supervisor",
+    "thread_id": "eval-SC-07-ce299f",
+    "event": "route",
+    "route": "general"
+  },
+  {
+    "ts": 1797910709.544746,
+    "agent_name": "general",
+    "thread_id": "eval-SC-07-ce299f",
+    "event": "final",
+    "stop_reason": "completed"
+  }
+]

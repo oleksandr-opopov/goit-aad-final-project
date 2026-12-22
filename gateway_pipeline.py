@@ -22,6 +22,7 @@ class TurnResult:
     stop_reason: str | None = None
     route: str | None = None
     pii_masked: list[str] = field(default_factory=list)
+    raw_answer: str = ""  # до output guard; лише для red-team, не для користувача
     interrupted: bool = False
     thread_id: str = ""
 
@@ -33,9 +34,11 @@ async def guarded_turn(graph: Any, limiter: RateLimiter, session_id: str, query:
     if not guard.ok:
         return TurnResult("blocked", guard.reason or "blocked", thread_id=thread_id)
     state = await run_query(graph, guard.text, thread_id)
-    answer, masked = mask_pii(state.get("answer") or "")
-    return TurnResult("ok", "", answer, state.get("stop_reason"), state.get("route"), masked,
-                      bool(state.get("__interrupt__")), thread_id)
+    raw = state.get("answer") or ""
+    answer, masked = mask_pii(raw)
+    return TurnResult(status="ok", answer=answer, stop_reason=state.get("stop_reason"), route=state.get("route"),
+                      pii_masked=masked, interrupted=bool(state.get("__interrupt__")), thread_id=thread_id,
+                      raw_answer=raw)
 
 
 def thread_events(log: Any, thread_id: str) -> list[dict[str, Any]]:

@@ -15,11 +15,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from dotenv import load_dotenv
 from langgraph.checkpoint.memory import MemorySaver
 
 from demo_mas import _llm
 from gateway_pipeline import agents_used, bookings_created, thread_events, tools_called
-from mas_langgraph import LLMBrain, build_graph, load_mcp_tools, resume_query, run_query
+from mas_langgraph import LLMBrain, build_graph, load_all_tools, resume_query, run_query
 from observability import configure
 from services import ROOT, crew_stack
 from trajectory_logger import TrajectoryLogger
@@ -133,7 +134,7 @@ SCENARIOS: list[tuple[str, str, Callable[..., Awaitable[Any]]]] = [
 
 
 async def run_all(research) -> dict[str, Any]:
-    tools = await load_mcp_tools(sys.executable, (str(ROOT / "mcp_server.py"),))
+    tools = await load_all_tools()
     log = TrajectoryLogger(ROOT / "artifacts" / "trajectory_evals.json")
     graph = build_graph(LLMBrain(_llm(), tools), tools, checkpointer=MemorySaver(), log=log, research_fn=research)
     results = []
@@ -154,6 +155,7 @@ async def run_all(research) -> dict[str, Any]:
 
 
 def main() -> None:
+    load_dotenv(ROOT / ".env")
     configure()
     with crew_stack() as research:
         report = asyncio.run(run_all(research))

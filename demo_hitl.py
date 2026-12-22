@@ -14,7 +14,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from demo_mas import _llm
 from hitl import write_approval_log
-from mas_langgraph import LLMBrain, build_graph, load_mcp_tools, resume_query, run_query
+from mas_langgraph import LLMBrain, build_graph, load_all_tools, resume_query, run_query
 from trajectory_logger import TrajectoryLogger
 
 ROOT = Path(__file__).resolve().parent
@@ -33,7 +33,7 @@ SCENARIOS = [
 
 async def main() -> None:
     load_dotenv(ROOT / ".env")
-    tools = await load_mcp_tools(sys.executable, (str(ROOT / "mcp_server.py"),))
+    tools = await load_all_tools()
     log = TrajectoryLogger(ROOT / "artifacts" / "trajectory_hitl.json")
     lines: list[str] = []
     entries: list[dict] = []

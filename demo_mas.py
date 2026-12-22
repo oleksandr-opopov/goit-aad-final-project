@@ -16,9 +16,8 @@ from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from mas_langgraph import LLMBrain, build_graph, load_mcp_tools, run_query
+from mas_langgraph import LLMBrain, build_graph, load_all_tools, run_query
 from tls import ca_verify
-from tools_legacy import calculate
 from trajectory_logger import TrajectoryLogger
 
 ROOT = Path(__file__).resolve().parent
@@ -53,7 +52,7 @@ def _llm() -> ChatOpenAI:
 
 
 async def run_demo() -> None:
-    tools = await load_mcp_tools(sys.executable, (str(ROOT / "mcp_server.py"),)) + [calculate]
+    tools = await load_all_tools()
     log = TrajectoryLogger(ROOT / "artifacts" / "trajectory.json")
     lines: list[str] = [f"MCP tools: {sorted(t.name for t in tools)}", ""]
     async with AsyncSqliteSaver.from_conn_string(str(DB)) as saver:
