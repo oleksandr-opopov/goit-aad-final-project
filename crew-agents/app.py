@@ -18,6 +18,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from crew_quality import quality_crew
 from crew_researcher import researcher_crew
 
 TIMEOUT_SEC = float(os.getenv("TIMEOUT_SEC", "120"))
@@ -80,6 +81,11 @@ def _search() -> Any:
 app = FastAPI(title="crew-agents", version="0.1.0")
 
 
+class QualityIn(BaseModel):
+    feedback_id: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=5000)
+
+
 @app.get("/healthz")
 async def healthz() -> dict[str, str]:
     return {"status": "ok"}
@@ -101,3 +107,19 @@ async def research(body: ResearchIn, authorization: str | None = Header(default=
     except Exception:  # крю недоступне: researcher відповість без вигадування (ARCH-10)
         return JSONResponse(status_code=503, content={"error": "crew_unavailable"})
     return {"thread_id": body.thread_id, **result}
+
+
+@app.post("/internal/v1/crew/quality")
+async def quality(body: QualityIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """Оцінка відгуку крю analyst+arbiter (S4). Помилка крю — 503, без вигаданої оцінки."""
+    expected = os.environ.get("SERVICE_TOKEN", "")
+    token = authorization.removeprefix("Bearer ") if authorization and authorization.startswith("Bearer ") else ""
+    if not expected or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    try:
+        verdict = await asyncio.wait_for(asyncio.to_thread(quality_crew, body.text, _llm()), timeout=TIMEOUT_SEC)
+    except asyncio.TimeoutError:
+        return JSONResponse(status_code=503, content={"error": "crew_timeout"})
+    except Exception:  # крю недоступне або вердикт не розібрано
+        return JSONResponse(status_code=503, content={"error": "crew_unavailable"})
+    return {"feedback_id": body.feedback_id, **verdict}

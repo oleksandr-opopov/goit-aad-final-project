@@ -192,6 +192,7 @@ async def production_graph(saver: Any, log: TrajectoryLogger) -> Any:
     from langchain_mcp_adapters.client import MultiServerMCPClient
     from tools_legacy import calculate
     from crew_client import make_research_fn
+    from booking_integrations import BookingIntegrations
 
     token = os.environ["SERVICE_TOKEN"]
     mcp_url = os.getenv("MCP_TRAVEL_URL", "http://mcp-travel:8200/mcp")
@@ -200,7 +201,11 @@ async def production_graph(saver: Any, log: TrajectoryLogger) -> Any:
     tools = (await client.get_tools()) + [calculate]
     crew_url = os.getenv("CREW_AGENTS_URL", "").strip()
     research = make_research_fn(crew_url, token, timeout=180) if crew_url else None
-    return build_graph(LLMBrain(make_llm(), tools), tools, checkpointer=saver, log=log, research_fn=research)
+    # W5b: події NATS і верифікація у partner-mock; без PARTNER_MOCK_URL бронювання лишається локальним
+    partner = os.getenv("PARTNER_MOCK_URL", "").strip()
+    hooks = BookingIntegrations(os.getenv("NATS_URL", "nats://nats:4222"), partner, token) if partner else None
+    return build_graph(LLMBrain(make_llm(), tools), tools, checkpointer=saver, log=log, research_fn=research,
+                       booking_hooks=hooks)
 
 
 def create_app_from_env() -> FastAPI:

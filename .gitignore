@@ -31,3 +31,6 @@ build/
 
 # Rust build output (gateway)
 target/
+
+# корпоративний CA для OPENCODE_CA_BUNDLE (публічні сертифікати, не комітимо; OPERATIONS §11)
+certs/

@@ -195,10 +195,12 @@ def _call_key(call: dict[str, Any]) -> str:
 
 
 def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: TrajectoryLogger | None = None,
-                research_fn: Callable[[str, str], Awaitable[dict[str, Any]]] | None = None):
+                research_fn: Callable[[str, str], Awaitable[dict[str, Any]]] | None = None,
+                booking_hooks: Any = None):
     """Збирає граф MAS. tools — LangChain tools (MCP + локальні); brain — LLM-інтерфейс.
 
     research_fn — researcher-крю (CrewAI, W2b). Якщо None, researcher працює in-process (RAG з LangGraph).
+    booking_hooks — BookingIntegrations (W5b: події NATS і верифікація). Якщо None, інтеграцій немає.
     """
     tools_by_name = {t.name: t for t in tools}
     log = log or TrajectoryLogger()
@@ -391,12 +393,26 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
                     recalculated=entry["recalculated"])
         return update
 
+    async def _hook(state: MASState, event: str, aw: Awaitable[Any]) -> Any:
+        """Збій інтеграції не зупиняє бронювання: подія логується, відповідь без неї."""
+        try:
+            return await aw
+        except Exception as exc:
+            _record(state, "booker", "hook_failed", hook=event, error=type(exc).__name__)
+            return None
+
     async def booker_tools(state: MASState) -> dict:
         messages: list[ToolMessage] = []
         booking = None
+        summary = ""
         for call in state.get("ready_calls", []):
+            args, request_id = call["args"], None
+            if call["name"] == "book_hotel" and booking_hooks is not None:
+                request_id = f"{state.get('thread_id', '')}:{call['id']}"  # ключ ідемпотентності для partner-mock
+                args = {**args, "request_id": request_id}
+                await _hook(state, "requested", booking_hooks.requested(request_id, args))
             try:
-                content = await _call_tool(tools_by_name[call["name"]], call["args"])
+                content = await _call_tool(tools_by_name[call["name"]], args)
             except Exception as exc:
                 content = f"помилка: {exc}"
             _record(state, "booker", "tool_call", tool=call["name"])
@@ -409,9 +425,12 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
                 if data.get("state") == "confirmed":
                     booking = data
                     _record(state, "booker", "booking_created", booking_id=data.get("booking_id"))
+                    if request_id is not None:
+                        summary = await _hook(state, "confirmed", booking_hooks.confirmed(request_id, data)) or ""
         update: dict[str, Any] = {"messages": messages, "ready_calls": [], "booking": booking}
         if booking:  # бронювання виконано: відповідь за шаблоном, без зайвого виклику LLM
-            update.update(stop_reason="completed", answer=BOOKING_TEMPLATE.format(**booking))
+            text = BOOKING_TEMPLATE.format(**booking)
+            update.update(stop_reason="completed", answer=f"{text} {summary}".strip())
         return update
 
     async def respond(state: MASState) -> dict:

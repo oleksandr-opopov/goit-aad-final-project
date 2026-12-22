@@ -10,7 +10,7 @@ WORKDIR /srv
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py crew_researcher.py opencode_llm.py ./
+COPY app.py crew_researcher.py crew_quality.py opencode_llm.py ./
 
 USER app
 EXPOSE 8300

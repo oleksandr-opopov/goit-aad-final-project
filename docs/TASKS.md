@@ -129,3 +129,21 @@
 | W6 | 1.0 | |
 | **Етап A разом** | **19.1** | буфер до 20 год: 0.9 |
 | W7 (Етап B) | 2.5 | очікує Q-09 |
+
+## W5b: records, feedback, partner-mock, NATS, Postgres (2026-12-22, частково)
+
+| ID | Завдання | Статус |
+|---|---|---|
+| T-510 | `shared/` (Rust, `fp-shared`): конверт події, JetStream-шина, Bearer | ✅ юніт-тести |
+| T-511 | `partner-mock/` (Rust): idempotent бронювання, події оплати, стани замовлення/кроків/відстеження | ✅ 5 тестів; ✅ у Kiri (NATS → records) |
+| T-512 | `records-service/` (Rust, `records`): споживачі TRAVEL і QUALITY, дедуплікація, dead-letter, GET бронювання | ✅ у Kiri (`records.payments`); ◐ GET бронювання через оркестратор не перевірено |
+| T-513 | `feedback-service/` (Rust, `feedback`): відгук, `quality_pending`, оцінка через K-05 | ✅ збереження і блокування інʼєкції у Kiri; ✗ оцінка (LLM/TLS) |
+| T-514 | `crew-agents`: `/internal/v1/crew/quality` (analyst + arbiter, JSON, 503 без вигадування) | ✅ 5 тестів; ✗ у Kiri (LLM/TLS) |
+| T-515 | `gateway`: `POST /v1/feedback` (X-API-Key, input guard, PII-маскування) | ✅ тест; ✅ у Kiri |
+| T-516 | `orchestrator`: `booking.requested` / `booking.confirmed`, верифікація у партнера (детермінована), `request_id` | ✅ 4 офлайн-тести; ✗ S2/S3 у Kiri (LLM/TLS) |
+| T-517 | `mcp-travel`: `book_hotel` через partner-mock, коли задано `PARTNER_MOCK_URL` | ◐ код; ✗ у Kiri (залежить від S2) |
+| T-518 | `compose.yaml`: nats, records-db (+ init-скрипт ролей), records-service, feedback-service, partner-mock | ✅ піднято, всі `healthy` |
+| T-519 | Перейменування префікса `hw3` → `fp` | ✅ код, конфіги, документація |
+| T-520 | `eval-runner` (T-508): job у профілі `jobs` | ☐ відкладено: `evals.py` піднімає crew локальними процесами |
+| T-521 | ChromaDB (T-105) | ☐ відкладено |
+| T-522 | Повторний прогін K-VER-01…15 і S2/S3/S4 у `fp-travel` | ✗ блокер: CA для `OPENCODE_CA_BUNDLE` (OPERATIONS §11) |

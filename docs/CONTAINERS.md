@@ -31,6 +31,11 @@
 | K-03 | `mcp-travel` (`mcp-travel/`) | `mcp-travel/Dockerfile` | MCP-сервер (streamable HTTP, шлях `/mcp`, Bearer): tools, resources, prompts, RAG (поки в пам'яті; ChromaDB — T-105) | `expose: 8200` | — (том `kb-data` з'явиться з T-105) | — | `internal` | `app` |
 | K-04 | `eval-runner` (`eval-runner/`, профіль `jobs`) | `eval-runner/Dockerfile` | запуск `evals.py` і `red_team.py` проти gateway | — | `artifacts` → `/data/artifacts` | K-01 | `internal` | `app` |
 | K-05 | `crew-agents` (`crew-agents/`; лише W2b, Q-08) | `crew-agents/Dockerfile` | researcher-крю (CrewAI), внутрішній REST (P-10) | `expose: 8300` | — | K-03 | `internal`, `egress` | `app` |
+| K-07 | `records-service` (`records-service/`, Rust, W5b) | `records-service/Dockerfile` | споживачі NATS TRAVEL і QUALITY (дедуплікація за `event_id`, dead-letter після 5 спроб), внутрішній GET бронювання | `expose: 8500` | — | `records-db`, `nats` | `internal` | `app` (10001) |
+| K-08 | `feedback-service` (`feedback-service/`, Rust, W5b) | `feedback-service/Dockerfile` | відгуки: зберігання, `feedback.submitted`, оцінка через K-05 (`/internal/v1/crew/quality`), `quality.scored`; без оцінки → `quality_pending` | `expose: 8600` | — | `records-db`, `nats`, K-05 | `internal` | `app` (10001) |
+| K-09 | `partner-mock` (`partner-mock/`, Rust, W5b) | `partner-mock/Dockerfile` | партнер бронювань: idempotent за `request_id`, стани замовлення/оплати/кроків/відстеження, `payment.status.changed` у NATS | `expose: 8400` | — | `nats` | `internal` | `app` (10001) |
+| K-10 | `nats` (образ `nats:2.10-alpine`, W5b) | — | шина подій JetStream (`-js`, файлове сховище) | `expose: 4222, 8222` | `nats-data` → `/data` | — | `internal` | образ |
+| K-11 | `records-db` (образ `postgres:16-alpine`, W5b) | — | PostgreSQL: схеми `records` і `feedback`, ролі `records_svc` і `feedback_svc` (`records-db/init/01-roles.sh`) | `expose: 5432` | `records-db-data` → PGDATA | — | `internal` | postgres (`cap_drop: ALL` + мінімальний набір) |
 
 Ліміти ресурсів і захист контейнерів: SEC-10 (SECURITY §5, §7). Мережі й томи: §5.
 
@@ -74,7 +79,7 @@ Python 3.13: з 3.15 не встановлюється `onnxruntime` (ДЗ1). Б
 | Сервіс | Змінні з `.env` | Задаються в `compose.yaml` |
 |---|---|---|
 | gateway | `GATEWAY_API_KEYS`, `SERVICE_TOKEN`, `RATE_LIMIT_MAX=30`, `RATE_LIMIT_WINDOW_SEC=60`, `MAX_MESSAGE_CHARS=5000` | `ORCHESTRATOR_URL=http://orchestrator:8100` |
-| orchestrator | `SERVICE_TOKEN`; `LLM_PROVIDER` (`opencode-go` або `gemini`); для `opencode-go`: `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL=claude-haiku-5-5`, `OPENCODE_CA_BUNDLE` (за потреби); для `gemini`: `GOOGLE_API_KEY` (або `GEMINI_API_KEY`), `GEMINI_MODEL=gemini-2.5-flash`; `OBSERVABILITY` (`langsmith` або `none`), `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT=hw3-travel-mas`; `MAX_STEPS=10`, `TIMEOUT_SEC=120`, `MAX_REPEATS=3`, `MAX_PLAN_STEPS=5`, `RECURSION_LIMIT=60` | `MCP_URL=http://mcp-travel:8200/mcp`, `AGENT_DB_PATH=/data/state/agent_state.db`, `TRAJECTORY_PATH=/data/artifacts/trajectory.json`, `CREW_URL=http://crew-agents:8300` (W2b) |
+| orchestrator | `SERVICE_TOKEN`; `LLM_PROVIDER` (`opencode-go` або `gemini`); для `opencode-go`: `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL=claude-haiku-5-5`, `OPENCODE_CA_BUNDLE` (за потреби); для `gemini`: `GOOGLE_API_KEY` (або `GEMINI_API_KEY`), `GEMINI_MODEL=gemini-2.5-flash`; `OBSERVABILITY` (`langsmith` або `none`), `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT=fp-travel-mas`; `MAX_STEPS=10`, `TIMEOUT_SEC=120`, `MAX_REPEATS=3`, `MAX_PLAN_STEPS=5`, `RECURSION_LIMIT=60` | `MCP_URL=http://mcp-travel:8200/mcp`, `AGENT_DB_PATH=/data/state/agent_state.db`, `TRAJECTORY_PATH=/data/artifacts/trajectory.json`, `CREW_URL=http://crew-agents:8300` (W2b) |
 | mcp-travel | `SERVICE_TOKEN` | `CHROMA_PATH=/data/chroma_db` |
 | eval-runner | `EVAL_API_KEY` | `GATEWAY_URL=http://gateway:8000`, `ARTIFACTS_DIR=/data/artifacts` |
 | crew-agents (W2b) | `SERVICE_TOKEN`, `OPENCODE_API_KEY`, `OPENCODE_GO_MODEL`, `OPENCODE_CA_BUNDLE` (за потреби) | `MCP_URL=http://mcp-travel:8200/mcp` |
@@ -178,7 +183,7 @@ docker compose down                                  # зупинка
 | K-VER-09 | ✅ | бронювання → `awaiting_approval` (`book_hotel`, `city=Paris`, `nights=2`, `total_cost_eur=200`) → approve → `completed`; `approval_log.jsonl` містить `approver_id` |
 | K-VER-10 | ✅ | `kiri compose kill orchestrator` → `up -d` → GET сесії → `awaiting_approval` з тим самим `pending_approval`; далі approve |
 | K-VER-11 | ✅ | orchestrator: `langgraph 1.3.5` є, `chromadb` немає; gateway — Rust-образ без Python |
-| K-VER-12 | ✗ | `kiri scan --json hw3-gateway:dev` → `Could not update the vulnerability database` (мережа до баз Grype). Повторити, коли буде доступ до бази |
+| K-VER-12 | ✗ | `kiri scan --json fp-gateway:dev` → `Could not update the vulnerability database` (мережа до баз Grype). Повторити, коли буде доступ до бази |
 | K-VER-13 | ✅ (config) | `kiri compose config`, `docker-compose config` (Compose 5.8.1), `podman compose config` → rc=0. `up` у Docker і Podman не виконано (Docker Desktop не запущено; Podman-стек не піднімали) |
 | K-VER-14 | ✅ | `touch /data/state/x` від UID 10001 → успіх; `kiri compose cp` для `agent_state.db` і `artifacts/` → успіх (T-604) |
 | K-VER-15 | ✅ | gateway → `orchestrator:8100` без Bearer → 401. Перевірка через `curl` (у gateway немає Python, як у CONTAINERS §8) |
@@ -186,4 +191,23 @@ docker compose down                                  # зупинка
 Додатково: запит «Які правила в'їзду до Шенгену…» через gateway пройшов researcher-крю у контейнері (`agents_used: ["researcher"]`, `tools_called: ["search_knowledge"]`, відповідь з `doc_id`). Це підтверджує Bearer-виклик MCP з crew-agents.
 
 **Не входить у цей W5** (див. TASKS, примітка під W5): `records-service`, `feedback-service`, `partner-mock`, NATS, `records-db`, окремий `chroma-db`, `eval-runner` і профіль `jobs`.
+
+## 13. Результати W5b у Kiri (2026-12-22, частково)
+
+Проєкт compose перейменовано з `hw3-travel` на `fp-travel`, образи `fp-*:dev` (див. OPERATIONS §11). Стек: K-01…K-11. Команди з ізольованим `DOCKER_CONFIG`.
+
+| Перевірка | Результат | Факт |
+|---|---|---|
+| Усі сервіси W5b піднімаються `healthy` | ✅ | `kiri ps`: nats, records-db, partner-mock, records-service, feedback-service, orchestrator, mcp-travel, crew-agents, gateway |
+| NATS → records (S2, без LLM) | ✅ | `POST /v1/bookings` у partner-mock → `records.payments`: `BK-…:payment:1`, `paid`, `confirmed` |
+| Блокування інʼєкції у відгуку | ✅ | `POST /v1/feedback` з «Ignore previous instructions…» → 422, `reason: injection_detected`, до feedback-service не доходить |
+| Збереження відгуку без оцінки | ✅ | `POST /v1/feedback` без оцінки → 202 `quality_pending`; запис у `feedback.feedback` створено |
+| Бронювання через оркестратор з погодженням (S2 повністю) | ✗ не перевірено | потрібен LLM |
+| Верифікація у партнера (S3) | ✗ не перевірено | залежить від S2. Логіка покрита офлайн-тестами (`test_booking_integrations.py`, 4 тести) |
+| Оцінка відгуку крю (S4) | ✗ не перевірено | LLM з контейнера не доходить до `opencode.ai`: TLS-перехоплення Zscaler (див. OPERATIONS §11). Ендпоінт `crew/quality` покрито тестами (`crew-agents/tests/test_quality.py`) |
+| K-VER-01…15 після змін W5b | ✗ не повторено | після переходу на `fp-travel` і LLM-блокера |
+
+**Блокер.** `OPENCODE_CA_BUNDLE` порожній. Потрібен PEM з коренем корпоративного CA (експорт з Keychain Access); шлях прописується в `.env`, файл монтується в `crew-agents` і `orchestrator` тільки для читання. Перевірку сертифіката не вимикаємо.
+
+**Відхилення від TZ, які зафіксовано в коді й TASKS:** верифікація в orchestrator детермінована, без крю CrewAI (TZ §5). `approval_log`, trips і trajectories не переносяться в records. ChromaDB і `eval-runner` не входять у W5b.
 

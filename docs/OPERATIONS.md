@@ -156,3 +156,20 @@ kiri compose down                             # зупинка
 - MCP-сервер перевіряє Host-заголовок (`MCP_ALLOWED_HOSTS`). Ім'я сервісу `mcp-travel` дозволено за замовчуванням.
 - Для LLM потрібен доступ до `opencode.ai`. При увімкненому VPN з перехопленням TLS потрібен `OPENCODE_CA_BUNDLE` (RSK-03), інакше orchestrator повертає помилку LLM. У W5 VPN був вимкнений.
 
+
+## 11. W5b: переіменування, диск, TLS (2026-12-22)
+
+**Переіменування префіксів.** Префікс проєкту — `fp` (final project): compose `name: fp-travel`, образи `fp-*:dev`, крейт `fp-shared` (імпорт `fp_shared`), БД і користувач за замовчуванням `fp` і `fp_admin`. Старий стек `hw3-travel` зупинено командою `kiri compose -p hw3-travel down` без `-v`; його томи `hw3-travel_*` збережено (`agent-state`, `artifacts`, `nats-data`, `records-db-data`). Видалити їх можна лише за окремим рішенням.
+
+**Диск.** Під час збірки заповнився системний диск macOS (`ENOSPC`). Після цього файлова система VM Kiri стала read-only (`/var/lib/buildkit`, `/tmp/kiri-build`). Звільнено `crew-agents/.venv` (дозволено власником) і `target/` крейтів. Для відновлення потрібен `kiri engine restart` (зупиняє контейнери, томи не чіпає). `.dockerignore` тепер виключає `**/.venv` і `**/venv`, інакше build context містить сотні МБ.
+
+**TLS-перехоплення (RSK-03).** З увімкненим VPN Zscaler ланцюжок до `opencode.ai` не має кореня у контейнері. Клієнти LLM падають з `CERTIFICATE_VERIFY_FAILED`. Порядок виправлення без відключення перевірки:
+
+1. У Keychain Access знайти корінь корпоративного CA (`TakeoutsSubCA2`) або `zscaler.just-eat.net`; експортувати у PEM.
+2. Покласти файл у каталог, який не потрапляє в git, наприклад `certs/corp-ca.pem` (`certs/` має бути в `.gitignore`).
+3. У `.env` встановити `OPENCODE_CA_BUNDLE=/certs/corp-ca.pem`, у `compose.yaml` змонтувати `./certs:/certs:ro` для `crew-agents` і `orchestrator`.
+4. Перевірити: `curl --cacert certs/corp-ca.pem https://opencode.ai/` → 200 (без `-k`).
+
+Статус на момент запису: кроки 1–4 не виконано, LLM з контейнерів недоступний, S2/S3/S4 не перевірено.
+
+**Знайдено під час W5b.** `crew-agents/Dockerfile` не копіював `crew_quality.py`; образ падав на імпорті (виправлено).

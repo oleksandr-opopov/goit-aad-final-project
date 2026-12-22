@@ -25,6 +25,7 @@ use crate::upstream::{Upstream, UpstreamError, UpstreamReply};
 pub struct AppState {
     pub cfg: Arc<Config>,
     pub upstream: Arc<Upstream>,
+    pub feedback: Arc<Upstream>,
     pub limiter: Arc<RateLimiter>,
 }
 
@@ -32,13 +33,21 @@ impl AppState {
     pub fn new(cfg: Config) -> Self {
         let upstream = Upstream::new(&cfg.orchestrator_url, &cfg.service_token, cfg.upstream_timeout_sec);
         let limiter = RateLimiter::new(cfg.rate_limit_max, cfg.rate_limit_window_sec);
-        Self { cfg: Arc::new(cfg), upstream: Arc::new(upstream), limiter: Arc::new(limiter) }
+        let feedback = Upstream::new(&cfg.feedback_service_url, &cfg.service_token, cfg.upstream_timeout_sec);
+        Self { cfg: Arc::new(cfg), upstream: Arc::new(upstream), feedback: Arc::new(feedback), limiter: Arc::new(limiter) }
     }
 }
 
 #[derive(Deserialize)]
 struct MessageIn {
     message: String,
+}
+
+#[derive(Deserialize)]
+struct FeedbackIn {
+    #[serde(default)]
+    session_id: Option<String>,
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +65,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/messages", post(post_message))
         .route("/v1/sessions/{id}", get(get_session))
         .route("/v1/sessions/{id}/approval", get(get_approval).post(post_approval))
+        .route("/v1/feedback", post(post_feedback))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_api_key))
         .layer(DefaultBodyLimit::max(16 * 1024));
     Router::new().route("/healthz", get(healthz)).merge(v1).with_state(state)
@@ -198,5 +208,37 @@ fn upstream_error(reply: Result<UpstreamReply, UpstreamError>) -> Response {
             504 => api_err(StatusCode::GATEWAY_TIMEOUT, "upstream_timeout", "перевищено тайм-аут оркестратора"),
             _ => api_err(StatusCode::SERVICE_UNAVAILABLE, "orchestrator_unavailable", "оркестратор повернув помилку"),
         },
+    }
+}
+
+/// POST /v1/feedback (S4): input guard і PII-маскування як у повідомленнях, далі feedback-service.
+/// Відповідь feedback-service (200 оцінено / 202 quality_pending / 503 event_pending) передається як є.
+async fn post_feedback(State(st): State<AppState>, Json(input): Json<FeedbackIn>) -> Response {
+    if let Some(sid) = input.session_id.as_deref() {
+        if !valid_session_id(sid) {
+            return invalid_session();
+        }
+    }
+    let key = input.session_id.clone().unwrap_or_else(|| "feedback-anon".into());
+    if let Err(wait) = st.limiter.check(&key, Instant::now()) {
+        return rate_limited(&key, wait);
+    }
+    let clean = match check_input(&input.text, st.cfg.max_message_chars) {
+        Verdict::Clean(text) => text,
+        Verdict::Blocked(reason) => return blocked(&key, reason),
+    };
+    let payload = json!({"session_id": input.session_id, "text": clean});
+    match st.feedback.send(Method::POST, "/internal/v1/feedback", Some(&payload)).await {
+        Ok(r) if matches!(r.status, 200 | 202 | 503 | 422) => {
+            let mut body = r.body;
+            let mut found = Vec::new();
+            mask_json(&mut body, &mut found);
+            if let Value::Object(map) = &mut body {
+                map.insert("pii_masked".into(), json!(found));
+            }
+            let status = StatusCode::from_u16(r.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
+            (status, Json(body)).into_response()
+        }
+        _ => api_err(StatusCode::SERVICE_UNAVAILABLE, "feedback_unavailable", "сервіс відгуків недоступний"),
     }
 }

@@ -112,6 +112,26 @@ def search_knowledge(
 
 
 NIGHT_PRICE_EUR = 100  # єдина ціна за ніч у заглушці; узгоджено з hitl.py (перерахунок суми)
+# W5b: якщо задано, бронювання іде до partner-mock (Bearer SERVICE_TOKEN); інакше локальна заглушка для тестів
+PARTNER_MOCK_URL = os.getenv("PARTNER_MOCK_URL", "").strip().rstrip("/")
+
+
+def _partner_book(city: str, nights: int, total_cost_eur: float, request_id: str | None) -> dict:
+    """Створює бронювання у partner-mock. Стан confirmed лише коли партнер підтвердив замовлення і оплату."""
+    import httpx
+
+    body = {"request_id": request_id or f"mcp:{uuid.uuid4().hex}", "city": city, "nights": nights,
+            "total_cost_eur": total_cost_eur}
+    try:
+        resp = httpx.post(f"{PARTNER_MOCK_URL}/v1/bookings", json=body, timeout=10,
+                          headers={"Authorization": f"Bearer {os.environ.get('SERVICE_TOKEN', '')}"})
+    except httpx.HTTPError:
+        return {"status": "error", "error": "partner_unavailable"}
+    if resp.status_code not in (200, 201):
+        return {"status": "error", "error": f"partner_status_{resp.status_code}"}
+    data = resp.json()
+    return {"status": "ok", "data": {k: data[k] for k in
+            ("booking_id", "city", "nights", "total_cost_eur", "state", "order_status", "payment_status")}}
 
 
 @mcp.tool()
@@ -119,12 +139,15 @@ def book_hotel(
     city: Annotated[str, Field(description="Місто бронювання")],
     nights: Annotated[int, Field(ge=1, le=30, description="Кількість ночей")],
     total_cost_eur: Annotated[float, Field(gt=0, description="Сума в EUR; має дорівнювати nights * ціна за ніч")],
+    request_id: Annotated[str | None, Field(max_length=120, description="Ключ ідемпотентності; задає orchestrator")] = None,
 ) -> dict:
     """Підтверджує бронювання готелю. Викликати лише після рішення оператора (HITL у orchestrator)."""
     try:
         _clean_city(city)
         if abs(total_cost_eur - nights * NIGHT_PRICE_EUR) > 0.01:
             return {"status": "error", "error": "сума не відповідає кількості ночей"}
+        if PARTNER_MOCK_URL:
+            return _partner_book(city.strip(), nights, total_cost_eur, request_id)
         return {
             "status": "ok",
             "data": {
