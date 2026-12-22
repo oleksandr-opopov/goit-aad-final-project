@@ -44,6 +44,7 @@ class ScriptedBrain:
         self.plan_value = plan or []
         self.chats = list(chats or [])
         self.answer_value = answer
+        self.require_tool_calls: list[bool] = []
 
     async def route(self, query):
         return self.route_value
@@ -51,7 +52,8 @@ class ScriptedBrain:
     async def plan(self, query, tool_names):
         return self.plan_value
 
-    async def chat(self, messages, tool_names):
+    async def chat(self, messages, tool_names, require_tool=False):
+        self.require_tool_calls.append(require_tool)
         return self.chats.pop(0)
 
     async def translate_en(self, text):

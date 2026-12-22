@@ -57,7 +57,7 @@ class Brain(Protocol):
 
     async def route(self, query: str) -> Route: ...
     async def plan(self, query: str, tool_specs: list[str]) -> list[PlanStep]: ...
-    async def chat(self, messages: list[BaseMessage], tool_names: list[str]) -> AIMessage: ...
+    async def chat(self, messages: list[BaseMessage], tool_names: list[str], require_tool: bool = False) -> AIMessage: ...
     async def translate_en(self, text: str) -> str: ...
     async def answer(self, query: str, docs: list[str]) -> str: ...
 
@@ -150,9 +150,11 @@ class LLMBrain:
         except Exception:
             return []  # план не складено: planner завершує з no_valid_steps, без падіння графа
 
-    async def chat(self, messages: list[BaseMessage], tool_names: list[str]) -> AIMessage:
+    async def chat(self, messages: list[BaseMessage], tool_names: list[str], require_tool: bool = False) -> AIMessage:
         allowed = [t for t in self._tools if t.name in tool_names]  # allowlist для кожного агента
-        return await self.llm.bind_tools(allowed).ainvoke(messages)
+        # require_tool: модель мусить викликати інструмент (tool_choice=required), а не відповідати текстом
+        kwargs = {"tool_choice": "required"} if require_tool else {}
+        return await self.llm.bind_tools(allowed, **kwargs).ainvoke(messages)
 
     async def translate_en(self, text: str) -> str:
         out = await self.llm.ainvoke(
@@ -339,7 +341,13 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
             return {"stop_reason": "max_steps", "answer": "Досягнуто ліміт кроків; часткова відповідь.",
                     "agent": "booker"}
         names = [t.name for t in tools_for("booker", tools_by_name)]
-        ai = await brain.chat([SystemMessage(AGENT_PROMPTS["booker"]), *state.get("messages", [])], names)
+        # Маршрут уже визначив бронювання. Поки в цьому ході немає результату інструмента, виклик обов'язковий:
+        # без цього модель інколи відповідає текстом «не можу бронювати» (S2.1 flake, 1 з 13 прогонів).
+        history = list(state.get("messages", []))
+        last_human = max((i for i, m in enumerate(history) if isinstance(m, HumanMessage)), default=-1)
+        turn_has_result = any(isinstance(m, ToolMessage) for m in history[last_human + 1:])
+        ai = await brain.chat([SystemMessage(AGENT_PROMPTS["booker"]), *history], names,
+                              require_tool=not turn_has_result)
         update: dict[str, Any] = {"messages": [ai], "steps": state.get("steps", 0) + 1, "agent": "booker"}
         if not ai.tool_calls:
             update.update(stop_reason="completed", answer=str(ai.content))

@@ -205,3 +205,14 @@ async def test_five_identical_risky_calls_still_show_one_approval():
     assert out["__interrupt__"][0].value["action"] == "book_hotel"
     await resume_query(graph, "hitl-dup5", {"decision": "approve", "approver_id": "ops-1"})
     assert len(book.calls) == 1
+
+
+async def test_booker_first_step_requires_tool_call_then_relaxes():
+    """S2.1 flake: на першому кроці ходу booker виклик інструмента обов'язковий; після результату інструмента — ні."""
+    tools, _ = _booker_tools()
+    info_call = AIMessage(content="", tool_calls=[{"name": "get_city_info", "args": {"city": "Paris"}, "id": "i1"}])
+    brain = ScriptedBrain(route="booker", chats=[info_call, AIMessage(content="готово")])
+    graph = _graph(brain, tools)
+    out = await run_query(graph, "Розкажи про Париж", "hitl-required")
+    assert out["stop_reason"] == "completed"
+    assert brain.require_tool_calls == [True, False]
