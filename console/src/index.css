@@ -1,0 +1,224 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Візуальна система: 4 якорні кольори + нейтралі.
+ *   indigo  — основний (дії, активна навігація, головні графіки)
+ *   teal    — успіх, «все добре», другорядні графіки
+ *   coral   — увага і помилки (warning і destructive)
+ *   slate   — текст, межі, фон; без додаткових акцентів
+ * Статуси і графіки беруть тільки ці чотири кольори (і їх тони).
+ */
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+    --color-anchor-indigo: var(--anchor-indigo);
+    --color-anchor-teal: var(--anchor-teal);
+    --color-anchor-coral: var(--anchor-coral);
+    --color-success: var(--success);
+    --color-warning: var(--warning);
+    --color-info: var(--info);
+    --color-health-ok: var(--health-ok);
+    --color-health-degraded: var(--health-degraded);
+    --color-health-down: var(--health-down);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 30px -12px rgb(79 70 229 / 0.16);
+    --shadow-lift: 0 2px 4px rgb(15 23 42 / 0.05), 0 22px 50px -16px rgb(79 70 229 / 0.28);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+    --background: oklch(0.975 0.008 275);
+    --foreground: oklch(0.23 0.03 265);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.23 0.03 265);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.23 0.03 265);
+    --primary: oklch(0.52 0.21 275);
+    --primary-foreground: oklch(0.99 0 0);
+    --secondary: oklch(0.955 0.012 275);
+    --secondary-foreground: oklch(0.3 0.04 275);
+    --muted: oklch(0.96 0.01 265);
+    --muted-foreground: oklch(0.52 0.025 265);
+    --accent: oklch(0.94 0.04 275);
+    --accent-foreground: oklch(0.36 0.12 275);
+    --destructive: oklch(0.6 0.21 25);
+    --border: oklch(0.92 0.012 265);
+    --input: oklch(0.9 0.015 265);
+    --ring: oklch(0.6 0.18 275);
+    --anchor-indigo: oklch(0.52 0.21 275);
+    --anchor-teal: oklch(0.6 0.12 185);
+    --anchor-coral: oklch(0.66 0.18 25);
+    --success: oklch(0.55 0.12 185);
+    --warning: oklch(0.6 0.18 25);
+    --info: oklch(0.52 0.21 275);
+  /* Виняток із палітри: шкала здоров'я 60 хв (зелений/жовтий/червоний). Більше ніде не використовувати. */
+  --health-ok: oklch(0.72 0.16 150);
+  --health-degraded: oklch(0.85 0.16 90);
+  --health-down: oklch(0.62 0.22 25);
+    --chart-1: oklch(0.52 0.21 275);
+    --chart-2: oklch(0.66 0.12 185);
+    --chart-3: oklch(0.7 0.17 25);
+    --chart-4: oklch(0.8 0.08 275);
+    --chart-5: oklch(0.6 0.025 265);
+    --radius: 0.875rem;
+    --sidebar: oklch(1 0 0 / 0.78);
+    --sidebar-foreground: oklch(0.3 0.03 265);
+    --sidebar-primary: oklch(0.52 0.21 275);
+    --sidebar-primary-foreground: oklch(0.99 0 0);
+    --sidebar-accent: oklch(0.95 0.02 275);
+    --sidebar-accent-foreground: oklch(0.36 0.12 275);
+    --sidebar-border: oklch(0.93 0.01 265);
+    --sidebar-ring: oklch(0.6 0.18 275);
+}
+
+.dark {
+    --background: oklch(0.18 0.03 275);
+    --foreground: oklch(0.96 0.01 275);
+    --card: oklch(0.23 0.03 275);
+    --card-foreground: oklch(0.96 0.01 275);
+    --popover: oklch(0.23 0.03 275);
+    --popover-foreground: oklch(0.96 0.01 275);
+    --primary: oklch(0.66 0.19 275);
+    --primary-foreground: oklch(0.15 0.03 275);
+    --secondary: oklch(0.29 0.03 275);
+    --secondary-foreground: oklch(0.96 0.01 275);
+    --muted: oklch(0.28 0.025 275);
+    --muted-foreground: oklch(0.72 0.02 275);
+    --accent: oklch(0.32 0.06 275);
+    --accent-foreground: oklch(0.96 0.01 275);
+    --destructive: oklch(0.7 0.19 25);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 14%);
+    --ring: oklch(0.6 0.18 275);
+    --anchor-indigo: oklch(0.66 0.19 275);
+    --anchor-teal: oklch(0.72 0.12 185);
+    --anchor-coral: oklch(0.74 0.16 25);
+    --success: oklch(0.74 0.12 185);
+    --warning: oklch(0.74 0.16 25);
+    --info: oklch(0.7 0.18 275);
+  --health-ok: oklch(0.78 0.16 150);
+  --health-degraded: oklch(0.88 0.15 90);
+  --health-down: oklch(0.7 0.2 25);
+    --chart-1: oklch(0.66 0.19 275);
+    --chart-2: oklch(0.72 0.12 185);
+    --chart-3: oklch(0.74 0.16 25);
+    --chart-4: oklch(0.5 0.1 275);
+    --chart-5: oklch(0.62 0.03 275);
+    --sidebar: oklch(0.21 0.03 275 / 0.8);
+    --sidebar-foreground: oklch(0.92 0.01 275);
+    --sidebar-primary: oklch(0.66 0.19 275);
+    --sidebar-primary-foreground: oklch(0.15 0.03 275);
+    --sidebar-accent: oklch(0.3 0.05 275);
+    --sidebar-accent-foreground: oklch(0.96 0.01 275);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.6 0.18 275);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground antialiased;
+    }
+  html {
+    @apply font-sans;
+    }
+}
+
+/* Абстрактний фон: шари градієнтів розтягуються на весь екран, а SVG-плитка повторюється. */
+@layer components {
+  .app-bg {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: var(--background);
+    background-image:
+      radial-gradient(60% 55% at 8% -5%, oklch(0.86 0.1 275 / 0.7), transparent 70%),
+      radial-gradient(50% 50% at 100% 15%, oklch(0.9 0.09 185 / 0.55), transparent 70%),
+      radial-gradient(55% 45% at 45% 110%, oklch(0.9 0.08 25 / 0.5), transparent 70%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='320' viewBox='0 0 640 320'%3E%3Cpath d='M0 180 C 120 120, 220 240, 340 170 S 560 110, 640 160' fill='none' stroke='%234f46e5' stroke-opacity='0.10' stroke-width='2'/%3E%3Cpath d='M0 260 C 130 200, 250 300, 380 240 S 580 210, 640 250' fill='none' stroke='%2314b8a6' stroke-opacity='0.12' stroke-width='2'/%3E%3Ccircle cx='500' cy='170' r='90' fill='%23f43f5e' fill-opacity='0.06'/%3E%3C/svg%3E");
+    background-size: 100% 100%, 100% 100%, 100% 100%, 640px 320px;
+    background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+  }
+  .glass {
+    background-color: color-mix(in oklab, var(--card) 82%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .stat-ring-track { stroke: color-mix(in oklab, var(--muted-foreground) 14%, transparent); }
+}
+
+/* ---- Анімації: вхід, ріст шкал і стовпців. Вимикаються, якщо користувач просить менше руху. ---- */
+@keyframes fp-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fp-tick {
+  from { transform: scaleY(0.15); opacity: 0; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+@keyframes fp-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.fp-enter { animation: fp-enter 560ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--fp-d, 0ms); }
+.fp-tick { transform-origin: bottom; animation: fp-tick 460ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--fp-d, 0ms); }
+.fp-bar { transform-origin: left; animation: fp-bar 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--fp-d, 0ms); }
+@media (prefers-reduced-motion: reduce) {
+  .fp-enter, .fp-tick, .fp-bar { animation: none; }
+}
+
+/* Кільце оновлення в шапці: заповнюється за 5 с, тоді дані перезавантажуються і кільце починає знову. */
+@keyframes fp-refresh-ring {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+.fp-refresh-ring {
+  animation-name: fp-refresh-ring;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
