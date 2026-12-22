@@ -4,6 +4,7 @@ Tools повертають словник {"status": "ok", "data": ...} або {
 Дані — детерміновані заглушки; справжні партнерські API з'являться з partner-mock (W5).
 """
 
+import os
 import uuid
 from typing import Annotated
 
@@ -165,4 +166,9 @@ def booking_reply(hotel: str, state: str) -> str:
 
 
 if __name__ == "__main__":
-    mcp.run()
+    # MCP_TRANSPORT=stdio (за замовчуванням, розробка) або streamable-http (контейнер, T-106)
+    transport = os.getenv("MCP_TRANSPORT", "stdio")
+    if transport == "streamable-http":
+        mcp.settings.host = os.getenv("MCP_HOST", "127.0.0.1")
+        mcp.settings.port = int(os.getenv("MCP_PORT", "8200"))
+    mcp.run(transport=transport)
