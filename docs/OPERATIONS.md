@@ -170,6 +170,6 @@ kiri compose down                             # зупинка
 3. У `.env` встановити `OPENCODE_CA_BUNDLE=/certs/corp-ca.pem`, у `compose.yaml` змонтувати `./certs:/certs:ro` для `crew-agents` і `orchestrator`.
 4. Перевірити: `curl --cacert certs/corp-ca.pem https://opencode.ai/` → 200 (без `-k`).
 
-Статус на момент запису: кроки 1–4 не виконано, LLM з контейнерів недоступний, S2/S3/S4 не перевірено.
+Статус на момент запису: з вимкненим VPN кроки не потрібні, S2/S3/S4 пройдено (CONTAINERS §13). Кроки лишаються на випадок повторного увімкнення VPN з Zscaler.
 
 **Знайдено під час W5b.** `crew-agents/Dockerfile` не копіював `crew_quality.py`; образ падав на імпорті (виправлено).

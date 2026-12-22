@@ -192,7 +192,7 @@ docker compose down                                  # зупинка
 
 **Не входить у цей W5** (див. TASKS, примітка під W5): `records-service`, `feedback-service`, `partner-mock`, NATS, `records-db`, окремий `chroma-db`, `eval-runner` і профіль `jobs`.
 
-## 13. Результати W5b у Kiri (2026-12-22, частково)
+## 13. Результати W5b у Kiri (2026-12-22)
 
 Проєкт compose перейменовано з `hw3-travel` на `fp-travel`, образи `fp-*:dev` (див. OPERATIONS §11). Стек: K-01…K-11. Команди з ізольованим `DOCKER_CONFIG`.
 
@@ -202,12 +202,13 @@ docker compose down                                  # зупинка
 | NATS → records (S2, без LLM) | ✅ | `POST /v1/bookings` у partner-mock → `records.payments`: `BK-…:payment:1`, `paid`, `confirmed` |
 | Блокування інʼєкції у відгуку | ✅ | `POST /v1/feedback` з «Ignore previous instructions…» → 422, `reason: injection_detected`, до feedback-service не доходить |
 | Збереження відгуку без оцінки | ✅ | `POST /v1/feedback` без оцінки → 202 `quality_pending`; запис у `feedback.feedback` створено |
-| Бронювання через оркестратор з погодженням (S2 повністю) | ✗ не перевірено | потрібен LLM |
-| Верифікація у партнера (S3) | ✗ не перевірено | залежить від S2. Логіка покрита офлайн-тестами (`test_booking_integrations.py`, 4 тести) |
-| Оцінка відгуку крю (S4) | ✗ не перевірено | LLM з контейнера не доходить до `opencode.ai`: TLS-перехоплення Zscaler (див. OPERATIONS §11). Ендпоінт `crew/quality` покрито тестами (`crew-agents/tests/test_quality.py`) |
-| K-VER-01…15 після змін W5b | ✗ не повторено | після переходу на `fp-travel` і LLM-блокера |
+| Бронювання через оркестратор з погодженням (S2) | ✅ | VPN вимкнено, LLM доступний. `awaiting_approval` → approve → `completed`, відповідь містить підсумок верифікації; `records`: бронювання `confirmed`, `payments` = `paid`, 4 кроки верифікації `ok` |
+| Верифікація у партнера (S3) | ✅ | `partner-mock` GET `…/tracking` → `active`; кроки `order/payment/post_booking/tracking` записані в `records.verification_events` зі статусом `ok` |
+| Оцінка відгуку крю (S4) | ✅ | `POST /v1/feedback` → `status: scored`, `score: 5`, `injection_suspected: false`; ін'єкція → 422 `blocked` |
+| K-VER-01, 02, 03, 04, 05, 07, 15 після змін W5b | ✅ | 9 сервісів `healthy`; внутрішні порти (8100, 8200, 8400, 8500, 8600, 4222, 5432) з хоста закриті; `touch /x` → Read-only; UID 10001; без ключа → 401; gateway→orchestrator без Bearer → 401 |
+| K-VER-06, 08…14 після змін W5b | ✗ не повторено | не виконано в цій сесії |
 
-**Блокер.** `OPENCODE_CA_BUNDLE` порожній. Потрібен PEM з коренем корпоративного CA (експорт з Keychain Access); шлях прописується в `.env`, файл монтується в `crew-agents` і `orchestrator` тільки для читання. Перевірку сертифіката не вимикаємо.
+**LLM.** З вимкненим VPN `OPENCODE_CA_BUNDLE` не потрібен: перевірка сертифіката стандартна, `opencode.ai` відповідає з контейнера. При увімкненому VPN див. OPERATIONS §11.
 
 **Відхилення від TZ, які зафіксовано в коді й TASKS:** верифікація в orchestrator детермінована, без крю CrewAI (TZ §5). `approval_log`, trips і trajectories не переносяться в records. ChromaDB і `eval-runner` не входять у W5b.
 
