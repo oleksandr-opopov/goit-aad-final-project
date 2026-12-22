@@ -165,7 +165,9 @@ services:
     restart: unless-stopped
 
   nats:
+    <<: *hardening
     image: nats:2.10-alpine
+    user: "10001:10001"
     command: ["-js", "-sd", "/data", "-m", "8222"]
     volumes:
       - nats-data:/data
