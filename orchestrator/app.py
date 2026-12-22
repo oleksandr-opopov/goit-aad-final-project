@@ -193,6 +193,7 @@ async def production_graph(saver: Any, log: TrajectoryLogger) -> Any:
     from tools_legacy import calculate
     from crew_client import make_research_fn
     from booking_integrations import BookingIntegrations
+    from event_outbox import EventOutbox
 
     token = os.environ["SERVICE_TOKEN"]
     mcp_url = os.getenv("MCP_TRAVEL_URL", "http://mcp-travel:8200/mcp")
@@ -203,7 +204,12 @@ async def production_graph(saver: Any, log: TrajectoryLogger) -> Any:
     research = make_research_fn(crew_url, token, timeout=180) if crew_url else None
     # W5b: події NATS і верифікація у partner-mock; без PARTNER_MOCK_URL бронювання лишається локальним
     partner = os.getenv("PARTNER_MOCK_URL", "").strip()
-    hooks = BookingIntegrations(os.getenv("NATS_URL", "nats://nats:4222"), partner, token) if partner else None
+    # outbox на томі стану: подія, що не пішла в NATS, переживає рестарт і доставляється релеєм
+    hooks = None
+    if partner:
+        hooks = BookingIntegrations(os.getenv("NATS_URL", "nats://nats:4222"), partner, token,
+                                    outbox=EventOutbox(os.getenv("OUTBOX_DB", "/data/state/outbox.db")))
+        hooks.start()
     return build_graph(LLMBrain(make_llm(), tools), tools, checkpointer=saver, log=log, research_fn=research,
                        booking_hooks=hooks)
 

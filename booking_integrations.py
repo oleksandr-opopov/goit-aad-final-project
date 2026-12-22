@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -18,7 +19,10 @@ from typing import Any
 import httpx
 import nats
 
+from event_outbox import EventOutbox
+
 log = logging.getLogger("booking")
+RELAY_INTERVAL_SEC = 2.0
 
 # Крок -> (шлях у partner-mock, правило «ok» за відповіддю)
 VERIFY_STEPS: dict[str, tuple[str, Any]] = {
@@ -37,24 +41,55 @@ def _envelope(event_type: str, data: dict[str, Any]) -> bytes:
 
 
 class BookingIntegrations:
-    def __init__(self, nats_url: str, partner_url: str, token: str, timeout: float = 10.0) -> None:
+    def __init__(self, nats_url: str, partner_url: str, token: str, timeout: float = 10.0,
+                 outbox: EventOutbox | None = None) -> None:
         self.nats_url = nats_url
         self.partner_url = partner_url.rstrip("/")
         self._http = httpx.AsyncClient(timeout=timeout, headers={"Authorization": f"Bearer {token}"})
         self._nc: Any = None
         self._js: Any = None
+        self.outbox = outbox or EventOutbox()  # без файлу — лише в пам'яті (тести)
+        self._relay: asyncio.Task | None = None
 
     async def _publish(self, subject: str, data: dict[str, Any]) -> bool:
-        try:
-            if self._js is None:
-                self._nc = await nats.connect(self.nats_url, connect_timeout=5)
-                self._js = self._nc.jetstream()
-            await self._js.publish(subject, _envelope(subject, data), timeout=5)
-            return True
-        except Exception as exc:  # подія не критична для відповіді користувачу; наступна спроба перепідключиться
-            log.warning("подію %s не опубліковано: %s", subject, type(exc).__name__)
-            self._js = None
-            return False
+        """Записує подію в outbox і намагається одразу доставити. Повертає True, якщо доставлено зараз."""
+        self.outbox.add(subject, _envelope(subject, data))
+        await self.flush()
+        return self.outbox.count("pending") == 0
+
+    async def flush(self) -> int:
+        """Доставляє очікувані події за порядком. Зупиняється на першій помилці шини. Повертає кількість доставлених."""
+        sent = 0
+        for row_id, subject, body in self.outbox.pending():
+            try:
+                js = await self._jetstream()
+                await js.publish(subject, body, timeout=5)
+            except Exception as exc:  # шина недоступна: подія лишається в черзі, порядок не порушується
+                state = self.outbox.mark_failed(row_id)
+                log.warning("подію %s не доставлено (%s), стан: %s", subject, type(exc).__name__, state)
+                self._js = None
+                break
+            self.outbox.mark_sent(row_id)
+            sent += 1
+        return sent
+
+    async def _jetstream(self) -> Any:
+        """Підключення до NATS лениво, один раз; після збою скидається і відновлюється при наступній спробі."""
+        if self._js is None:
+            self._nc = await nats.connect(self.nats_url, connect_timeout=5)
+            self._js = self._nc.jetstream()
+        return self._js
+
+    def start(self, interval: float = RELAY_INTERVAL_SEC) -> None:
+        """Фоновий релей: повторює доставку черги. Потрібен запущений цикл подій."""
+        async def loop() -> None:
+            while True:
+                await asyncio.sleep(interval)
+                try:
+                    await self.flush()
+                except Exception:  # релей не має зупинятися через одну помилку
+                    log.exception("релей outbox")
+        self._relay = asyncio.create_task(loop())
 
     async def requested(self, request_id: str, args: dict[str, Any]) -> None:
         await self._publish("booking.requested", {"request_id": request_id, "city": args.get("city"),
@@ -85,6 +120,8 @@ class BookingIntegrations:
         return "Перевірка партнера — " + "; ".join(parts) + "."
 
     async def aclose(self) -> None:
+        if self._relay is not None:
+            self._relay.cancel()
         await self._http.aclose()
         if self._nc is not None:
             await self._nc.close()
