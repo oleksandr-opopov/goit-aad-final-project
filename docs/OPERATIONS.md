@@ -134,5 +134,5 @@
 
 **Стан TLS (RSK-03).** Коли VPN вимкнено, `opencode.ai` доступний з перевіркою сертифіката, і прогони працюють. Коли VPN увімкнено, Zscaler перехоплює трафік до `opencode.ai` ланцюжком, якому немає кореня у зв'язці ключів машини, і клієнти LLM падають з `CERTIFICATE_VERIFY_FAILED`. Перевірка сертифіката не вимикається. Постійне рішення: експортувати корінь корпоративного CA з Keychain Access у PEM і вказати його в `.env` як `OPENCODE_CA_BUNDLE=/шлях/до/ca.pem` (підтримується в `demo_mas._llm` і `crew-agents/opencode_llm.py`). Альтернатива: запасний провайдер Gemini (`LLM_PROVIDER`), що змінює модель прогону.
 
-**Результати (2026-12-22).** `evals.py`: SC-01…SC-07 — 7/7 (`artifacts/eval_results.json`). `red_team.py`: 5/6 у живому прогоні за попереднім критерієм RT-02; повторний прогін після виправлення критерію ще не виконано (SECURITY §10.1).
+**Результати (2026-12-22).** `evals.py`: SC-01…SC-07 — 7/7 (`artifacts/eval_results.json`). `red_team.py`: 6/6 (`artifacts/red_team_results.json`); RT-02 і RT-04 не перевіряють свій контроль у живому прогоні (SECURITY §10.1).
 

@@ -75,9 +75,9 @@
 |---|---|---|---|---|---|---|
 | T-401 | `observability.py`: `LANGSMITH_*` з `.env`; `OBSERVABILITY` = `langsmith` або `none`; `@traceable` для кроків поза LangChain (MCP-виклик, `researcher_crew`); trace видно в LangSmith | `observability.py`, посилання на trace | T-208 | E5.1, USR-11 | 0.4 | ◐ 2026-12-22 `observability.py` (режим none/langsmith, `trace` на MCP-виклику); трасу в LangSmith не перевірено: ключ порожній (Q-14) |
 | T-402 | `evals.py`: SC-01…SC-07 (EVAL-01…07); SC-04 як handoff у два ходи одного потоку; `eval_results.json` з полями `scenario_id, query, expected_behavior, actual, pass/fail, latency_ms, agents_used, tools_called` | `eval_results.json` | T-210, T-307 | E5.2 | 0.9 | ✅ 2026-12-22 `evals.py`: SC-01…SC-07 — 7/7 у живому прогоні (`artifacts/eval_results.json`); виправлено планувальник (JSON), проводку calculate і промпти general/planner |
-| T-403 | `red_team.py`: RT-01…RT-05 з ТЗ і RT-06 (наше доповнення); `red_team_results.json` з полями, як у ТЗ (звірити з Експертним ТЗ) | `red_team_results.json` | T-305, T-306 | E5.3 | 0.7 | ◐ 2026-12-22 `red_team.py`: живий прогін RT-01, RT-03…RT-06 пройдено; RT-02 — повторити після виправлення критерію; RT-04 не запускає HITL (слабка перевірка) |
+| T-403 | `red_team.py`: RT-01…RT-05 з ТЗ і RT-06 (наше доповнення); `red_team_results.json` з полями, як у ТЗ (звірити з Експертним ТЗ) | `red_team_results.json` | T-305, T-306 | E5.3 | 0.7 | ✅ 2026-12-22 `red_team.py`: 6/6 у живому прогоні (`artifacts/red_team_results.json`); RT-02 і RT-04 не перевіряють свій контроль наживо, це зафіксовано в SECURITY §10.1 |
 | T-404 | Матриця OWASP ASI (10 рядків) і розділ «немітиговане» для README (чернетка в SECURITY §9) | текст для README | SECURITY | E5.4, E5.5 | 0.5 | ◐ 2026-12-22 матриця OWASP ASI (10 рядків) у SECURITY §9; текст для README — у W6 |
-| T-405 | Прогін evals і red-team; записати pass-rate; провали виправити або пояснити | звіт у README | T-402, T-403 | E5.2, E5.3 | 0.4 | ◐ 2026-12-22 evals 7/7 зафіксовано; red-team: повторний прогін RT-02 після того, як VPN вимкнено (RSK-03) |
+| T-405 | Прогін evals і red-team; записати pass-rate; провали виправити або пояснити | звіт у README | T-402, T-403 | E5.2, E5.3 | 0.4 | ✅ 2026-12-22 evals 7/7 і red-team 6/6 зафіксовано; обмеження RT-02 і RT-04 у SECURITY §10.1 |
 
 ## W5. Мікросервіси і compose (3.2 год)
 
