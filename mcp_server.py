@@ -4,6 +4,7 @@ Tools повертають словник {"status": "ok", "data": ...} або {
 Дані — детерміновані заглушки; справжні партнерські API з'являться з partner-mock (W5).
 """
 
+import hmac
 import os
 import uuid
 from typing import Annotated
@@ -165,10 +166,51 @@ def booking_reply(hotel: str, state: str) -> str:
     return f"Повідомте клієнту про статус бронювання в готелі «{hotel}»: {state}. Будьте точні."
 
 
+class BearerAuth:
+    """ASGI-захист P-03: Bearer SERVICE_TOKEN для всіх запитів, крім /healthz (TB-2)."""
+
+    def __init__(self, app, token: str) -> None:
+        self.app = app
+        self.expected = f"Bearer {token}".encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") != "/healthz":
+            auth = dict(scope.get("headers", [])).get(b"authorization", b"")
+            if not hmac.compare_digest(auth, self.expected):
+                await send({"type": "http.response.start", "status": 401,
+                            "headers": [(b"content-type", b"application/json")]})
+                await send({"type": "http.response.body", "body": b'{"error":"unauthorized"}'})
+                return
+        await self.app(scope, receive, send)
+
+
+def build_http_app(token: str):
+    """Streamable HTTP для контейнера: /mcp з Bearer, /healthz без токена (T-503)."""
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse
+
+    async def healthz(request: Request) -> JSONResponse:
+        return JSONResponse({"status": "ok"})
+
+    # DNS rebinding: FastMCP вмикає allow-list лише для localhost на етапі імпорту. Задаємо свій список
+    # імен сервісу (Host у мережі compose — mcp-travel:8200), інакше клієнт отримує 421.
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    allowed = [h.strip() for h in os.getenv("MCP_ALLOWED_HOSTS", "mcp-travel:*,localhost:*,127.0.0.1:*").split(",") if h.strip()]
+    mcp.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=allowed)
+    app = mcp.streamable_http_app()
+    app.add_route("/healthz", healthz, methods=["GET"])
+    return BearerAuth(app, token) if token else app
+
+
 if __name__ == "__main__":
-    # MCP_TRANSPORT=stdio (за замовчуванням, розробка) або streamable-http (контейнер, T-106)
+    # MCP_TRANSPORT=stdio (за замовчуванням, розробка) або streamable-http (контейнер, T-106/T-503)
     transport = os.getenv("MCP_TRANSPORT", "stdio")
     if transport == "streamable-http":
-        mcp.settings.host = os.getenv("MCP_HOST", "127.0.0.1")
-        mcp.settings.port = int(os.getenv("MCP_PORT", "8200"))
-    mcp.run(transport=transport)
+        import uvicorn
+
+        host = os.getenv("MCP_HOST", "127.0.0.1")
+        port = int(os.getenv("MCP_PORT", "8200"))
+        uvicorn.run(build_http_app(os.getenv("SERVICE_TOKEN", "")), host=host, port=port, log_level="info")
+    else:
+        mcp.run(transport="stdio")

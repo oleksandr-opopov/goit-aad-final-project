@@ -53,13 +53,17 @@ def mcp_search(query: str, top_k: int = 3) -> list[dict[str, Any]]:
 
 
 async def _mcp_search(query: str, top_k: int) -> list[dict[str, Any]]:
+    import httpx
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
 
-    async with streamable_http_client(os.environ["MCP_TRAVEL_URL"]) as (read, write, _):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            res = await session.call_tool("search_knowledge", {"query": query, "top_k": top_k})
+    # mcp-travel вимагає Bearer SERVICE_TOKEN (P-03, TB-2): передаємо його в клієнті HTTP
+    headers = {"Authorization": f"Bearer {os.environ.get('SERVICE_TOKEN', '')}"}
+    async with httpx.AsyncClient(headers=headers, timeout=60) as http:
+        async with streamable_http_client(os.environ["MCP_TRAVEL_URL"], http_client=http) as (read, write, _):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                res = await session.call_tool("search_knowledge", {"query": query, "top_k": top_k})
     payload = json.loads(res.content[0].text)
     return payload.get("data", {}).get("results", [])
 

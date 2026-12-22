@@ -18,3 +18,7 @@ dist
 build
 *.zip
 .DS_Store
+
+# Rust-збірка gateway (локальний target не потрапляє в контекст)
+**/target
+gateway/target

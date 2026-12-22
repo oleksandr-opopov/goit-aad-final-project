@@ -1,0 +1,142 @@
+# HW3 travel MAS: один файл для Kiri, Docker і Podman (CONTAINERS §1, USR-15).
+# Секрети передаються за змінними: кожен сервіс отримує лише свої (SEC least privilege), значення з .env.
+name: hw3-travel
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+
+x-py-health: &py-health-8100
+  test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=3)"]
+  interval: 5s
+  timeout: 4s
+  retries: 12
+  start_period: 10s
+
+services:
+  mcp-travel:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: mcp-travel/Dockerfile
+    image: hw3-mcp-travel:dev
+    user: "10001"
+    environment:
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+    expose: ["8200"]
+    networks: [internal]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8200/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  crew-agents:
+    <<: *hardening
+    build:
+      context: ./crew-agents
+      dockerfile: Dockerfile
+    image: hw3-crew-agents:dev
+    user: "10001"
+    environment:
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      OPENCODE_GO_MODEL: ${OPENCODE_GO_MODEL:-claude-haiku-5-5}
+      OPENCODE_CA_BUNDLE: ${OPENCODE_CA_BUNDLE:-}
+      MCP_TRAVEL_URL: http://mcp-travel:8200/mcp
+      TIMEOUT_SEC: ${TIMEOUT_SEC:-120}
+    # CrewAI пише стан у ~/.local/share (account_data_dir ігнорує XDG); корінь ФС read_only → tmpfs
+    tmpfs: [/tmp, /home/app/.local]
+    expose: ["8300"]
+    networks: [internal, egress]
+    depends_on:
+      mcp-travel: {condition: service_healthy}
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8300/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  orchestrator:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: orchestrator/Dockerfile
+    image: hw3-orchestrator:dev
+    user: "10001"
+    environment:
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      OPENCODE_GO_MODEL: ${OPENCODE_GO_MODEL:-claude-haiku-5-5}
+      OPENCODE_CA_BUNDLE: ${OPENCODE_CA_BUNDLE:-}
+      OBSERVABILITY: ${OBSERVABILITY:-none}
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-hw3-travel-mas}
+      MCP_TRAVEL_URL: http://mcp-travel:8200/mcp
+      CREW_AGENTS_URL: http://crew-agents:8300
+      STATE_DB: /data/state/agent_state.db
+      ARTIFACTS_DIR: /data/artifacts
+      TIMEOUT_SEC: ${TIMEOUT_SEC:-120}
+      MAX_REPEATS: ${MAX_REPEATS:-3}
+      MAX_PLAN_STEPS: ${MAX_PLAN_STEPS:-5}
+      RECURSION_LIMIT: ${RECURSION_LIMIT:-60}
+    volumes:
+      - agent-state:/data/state
+      - artifacts:/data/artifacts
+    expose: ["8100"]
+    networks: [internal, egress]
+    depends_on:
+      mcp-travel: {condition: service_healthy}
+      crew-agents: {condition: service_healthy}
+    mem_limit: 512m
+    healthcheck: *py-health-8100
+    restart: unless-stopped
+
+  gateway:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    image: hw3-gateway:dev
+    user: "10001"
+    environment:
+      GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:-}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      ORCHESTRATOR_URL: http://orchestrator:8100
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-30}
+      RATE_LIMIT_WINDOW_SEC: ${RATE_LIMIT_WINDOW_SEC:-60}
+      MAX_MESSAGE_CHARS: ${MAX_MESSAGE_CHARS:-5000}
+      UPSTREAM_TIMEOUT_SEC: ${UPSTREAM_TIMEOUT_SEC:-150}
+      GATEWAY_BIND: 0.0.0.0:8000
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [edge, internal]
+    depends_on:
+      orchestrator: {condition: service_healthy}
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/healthz"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  agent-state:
+  artifacts:
+
+networks:
+  edge: {}
+  internal:
+    internal: true
+  egress: {}
