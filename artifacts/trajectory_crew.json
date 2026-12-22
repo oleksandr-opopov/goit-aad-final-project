@@ -1,0 +1,71 @@
+[
+  {
+    "ts": 1797897852.225088,
+    "agent_name": "supervisor",
+    "thread_id": "crew-117b49",
+    "event": "route",
+    "route": "researcher"
+  },
+  {
+    "ts": 1797897856.835572,
+    "agent_name": "researcher",
+    "thread_id": "crew-117b49",
+    "event": "crew_call",
+    "tools_called": [
+      "search_knowledge"
+    ]
+  },
+  {
+    "ts": 1797897856.836409,
+    "agent_name": "researcher",
+    "thread_id": "crew-117b49",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797897857.554294,
+    "agent_name": "supervisor",
+    "thread_id": "crew-ff0801",
+    "event": "route",
+    "route": "researcher"
+  },
+  {
+    "ts": 1797897860.967041,
+    "agent_name": "researcher",
+    "thread_id": "crew-ff0801",
+    "event": "crew_call",
+    "tools_called": [
+      "search_knowledge"
+    ]
+  },
+  {
+    "ts": 1797897860.9678872,
+    "agent_name": "researcher",
+    "thread_id": "crew-ff0801",
+    "event": "final",
+    "stop_reason": "completed"
+  },
+  {
+    "ts": 1797897861.533889,
+    "agent_name": "supervisor",
+    "thread_id": "crew-f3e7a0",
+    "event": "route",
+    "route": "researcher"
+  },
+  {
+    "ts": 1797897864.734733,
+    "agent_name": "researcher",
+    "thread_id": "crew-f3e7a0",
+    "event": "crew_call",
+    "tools_called": [
+      "search_knowledge"
+    ]
+  },
+  {
+    "ts": 1797897864.735507,
+    "agent_name": "researcher",
+    "thread_id": "crew-f3e7a0",
+    "event": "final",
+    "stop_reason": "no_documents"
+  }
+]

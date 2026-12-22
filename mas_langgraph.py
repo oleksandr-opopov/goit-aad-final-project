@@ -11,6 +11,7 @@ import asyncio
 import json
 import operator
 import time
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal, Protocol, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -24,6 +25,8 @@ from hitl import approval_gate, priced_args
 from trajectory_logger import TrajectoryLogger
 
 __all__ = ["TOOL_PERMISSIONS", "RISKY_TOOLS", "LIMITS", "build_graph", "run_query", "resume_query"]
+
+NO_DATA = "НЕМАЄ_ДАНИХ"  # маркер від verifier у crew-agents
 
 LIMITS = {"max_steps": 10, "timeout_sec": 120.0, "max_repeats": 3, "max_plan_steps": 5}
 
@@ -166,8 +169,12 @@ def _call_key(call: dict[str, Any]) -> str:
     return f"{call['name']}:{json.dumps(call['args'], sort_keys=True)}"
 
 
-def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: TrajectoryLogger | None = None):
-    """Збирає граф MAS. tools — LangChain tools (MCP + локальні); brain — LLM-інтерфейс."""
+def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: TrajectoryLogger | None = None,
+                research_fn: Callable[[str, str], Awaitable[dict[str, Any]]] | None = None):
+    """Збирає граф MAS. tools — LangChain tools (MCP + локальні); brain — LLM-інтерфейс.
+
+    research_fn — researcher-крю (CrewAI, W2b). Якщо None, researcher працює in-process (RAG з LangGraph).
+    """
     tools_by_name = {t.name: t for t in tools}
     log = log or TrajectoryLogger()
 
@@ -219,6 +226,18 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
                 "stop_reason": stop, "agent": "planner"}
 
     async def researcher(state: MASState) -> dict:
+        if research_fn is not None:  # W2b: researcher-крю в crew-agents
+            try:
+                out = await research_fn(state["query"], state.get("thread_id", ""))
+            except Exception as exc:  # ARCH-10: без вигадування відповіді
+                _record(state, "researcher", "crew_error", error=str(exc))
+                return {"answer": "Сервіс пошуку тимчасово недоступний; відповідь не сформовано.",
+                        "stop_reason": "error", "agent": "researcher"}
+            _record(state, "researcher", "crew_call", tools_called=out.get("tools_called", []))
+            if out.get("answer") == NO_DATA:
+                return {"answer": "У базі знань немає відповіді на це питання.", "stop_reason": "no_documents",
+                        "agent": "researcher"}
+            return {"answer": out.get("answer", ""), "stop_reason": "completed", "agent": "researcher"}
         query_en = await brain.translate_en(state["query"])
         tool = tools_by_name.get("search_knowledge")
         docs: list[str] = []

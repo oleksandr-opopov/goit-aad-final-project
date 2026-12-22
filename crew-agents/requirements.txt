@@ -1,0 +1,8 @@
+crewai==1.15.54
+fastapi==0.136.1
+uvicorn==0.38.0
+httpx==0.28.1
+langsmith==0.18.2
+mcp==1.30.0
+openai==2.54.0
+pydantic==2.14.4

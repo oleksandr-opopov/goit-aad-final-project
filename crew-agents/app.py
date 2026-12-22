@@ -1,0 +1,99 @@
+"""crew-agents: внутрішній REST-сервіс для researcher-крю (C-CRW, P-10, PROTOCOLS §3.1).
+
+POST /internal/v1/crew/research   Authorization: Bearer <SERVICE_TOKEN>
+GET  /healthz
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import os
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from crew_researcher import researcher_crew
+
+TIMEOUT_SEC = float(os.getenv("TIMEOUT_SEC", "120"))
+
+
+class ResearchIn(BaseModel):
+    query: str = Field(min_length=1, max_length=5000)
+    thread_id: str = Field(min_length=1, max_length=200)
+
+
+# Фабрики залежностей. У тестах підміняються; у контейнері — реальні LLM і MCP.
+RUNTIME: dict[str, Any] = {"llm_factory": None, "search_fn": None}
+
+
+def make_llm() -> Any:
+    """LLM для крю: адаптер OpenCodeLLM з нативними tool calls і заголовком сесії (T-220, RSK-11)."""
+    from opencode_llm import OpenCodeLLM
+
+    return OpenCodeLLM(
+        model=os.getenv("OPENCODE_GO_MODEL", "claude-haiku-5-5"),
+        api_key=os.environ["OPENCODE_API_KEY"],
+    )
+
+
+def mcp_search(query: str, top_k: int = 3) -> list[dict[str, Any]]:
+    """Синхронний виклик MCP search_knowledge по streamable HTTP (MCP_TRAVEL_URL).
+
+    CrewAI викликає tool всередині запущеного event loop, тож asyncio.run тут не можна.
+    Виклик іде в окремому потоці з власним loop.
+    """
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, _mcp_search(query, top_k)).result(timeout=60)
+
+
+async def _mcp_search(query: str, top_k: int) -> list[dict[str, Any]]:
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    async with streamable_http_client(os.environ["MCP_TRAVEL_URL"]) as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            res = await session.call_tool("search_knowledge", {"query": query, "top_k": top_k})
+    payload = json.loads(res.content[0].text)
+    return payload.get("data", {}).get("results", [])
+
+
+def _llm() -> Any:
+    factory = RUNTIME["llm_factory"] or make_llm
+    return factory()
+
+
+def _search() -> Any:
+    return RUNTIME["search_fn"] or mcp_search
+
+
+app = FastAPI(title="crew-agents", version="0.1.0")
+
+
+@app.get("/healthz")
+async def healthz() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post("/internal/v1/crew/research")
+async def research(body: ResearchIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    expected = os.environ.get("SERVICE_TOKEN", "")
+    token = authorization.removeprefix("Bearer ") if authorization and authorization.startswith("Bearer ") else ""
+    if not expected or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    try:
+        result = await asyncio.wait_for(
+            asyncio.to_thread(researcher_crew, body.query, _llm(), _search()),
+            timeout=TIMEOUT_SEC,
+        )
+    except asyncio.TimeoutError:
+        return JSONResponse(status_code=503, content={"error": "crew_timeout"})
+    except Exception:  # крю недоступне: researcher відповість без вигадування (ARCH-10)
+        return JSONResponse(status_code=503, content={"error": "crew_unavailable"})
+    return {"thread_id": body.thread_id, **result}
