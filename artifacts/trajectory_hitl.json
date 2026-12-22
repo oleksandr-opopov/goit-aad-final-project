@@ -1,15 +1,15 @@
 [
   {
-    "ts": 1797896683.8680031,
+    "ts": 1797935068.258701,
     "agent_name": "supervisor",
-    "thread_id": "hitl-approve-c589eb",
+    "thread_id": "hitl-approve-6f5c30",
     "event": "route",
     "route": "booker"
   },
   {
-    "ts": 1797896685.822547,
+    "ts": 1797935069.228821,
     "agent_name": "booker",
-    "thread_id": "hitl-approve-c589eb",
+    "thread_id": "hitl-approve-6f5c30",
     "event": "approval_requested",
     "tool": "book_hotel",
     "args": {
@@ -19,9 +19,9 @@
     }
   },
   {
-    "ts": 1797896685.829299,
+    "ts": 1797935069.240382,
     "agent_name": "booker",
-    "thread_id": "hitl-approve-c589eb",
+    "thread_id": "hitl-approve-6f5c30",
     "event": "approval_decided",
     "decision": "approve",
     "approver_id": "ops-demo",
@@ -29,49 +29,49 @@
     "recalculated": false
   },
   {
-    "ts": 1797896686.151873,
+    "ts": 1797935069.752765,
     "agent_name": "booker",
-    "thread_id": "hitl-approve-c589eb",
+    "thread_id": "hitl-approve-6f5c30",
     "event": "tool_call",
     "tool": "book_hotel"
   },
   {
-    "ts": 1797896686.151958,
+    "ts": 1797935069.752832,
     "agent_name": "booker",
-    "thread_id": "hitl-approve-c589eb",
+    "thread_id": "hitl-approve-6f5c30",
     "event": "booking_created",
-    "booking_id": "BK-4c9a97f6"
+    "booking_id": "BK-fe827f1c"
   },
   {
-    "ts": 1797896686.153165,
+    "ts": 1797935069.754126,
     "agent_name": "booker",
-    "thread_id": "hitl-approve-c589eb",
+    "thread_id": "hitl-approve-6f5c30",
     "event": "final",
     "stop_reason": "completed"
   },
   {
-    "ts": 1797896686.9915688,
+    "ts": 1797935070.430946,
     "agent_name": "supervisor",
-    "thread_id": "hitl-reject-a6f21f",
+    "thread_id": "hitl-reject-c4169c",
     "event": "route",
     "route": "booker"
   },
   {
-    "ts": 1797896689.140228,
+    "ts": 1797935071.198535,
     "agent_name": "booker",
-    "thread_id": "hitl-reject-a6f21f",
+    "thread_id": "hitl-reject-c4169c",
     "event": "approval_requested",
     "tool": "book_hotel",
     "args": {
-      "city": "Рим",
+      "city": "Rome",
       "nights": 1,
       "total_cost_eur": 100
     }
   },
   {
-    "ts": 1797896689.147012,
+    "ts": 1797935071.2085319,
     "agent_name": "booker",
-    "thread_id": "hitl-reject-a6f21f",
+    "thread_id": "hitl-reject-c4169c",
     "event": "approval_decided",
     "decision": "reject",
     "approver_id": "ops-demo",
@@ -79,23 +79,23 @@
     "recalculated": false
   },
   {
-    "ts": 1797896689.148009,
+    "ts": 1797935071.2101068,
     "agent_name": "booker",
-    "thread_id": "hitl-reject-a6f21f",
+    "thread_id": "hitl-reject-c4169c",
     "event": "final",
     "stop_reason": "rejected"
   },
   {
-    "ts": 1797896689.7093492,
+    "ts": 1797935072.121098,
     "agent_name": "supervisor",
-    "thread_id": "hitl-edit-72e3d9",
+    "thread_id": "hitl-edit-e465f7",
     "event": "route",
     "route": "booker"
   },
   {
-    "ts": 1797896691.7637498,
+    "ts": 1797935072.88869,
     "agent_name": "booker",
-    "thread_id": "hitl-edit-72e3d9",
+    "thread_id": "hitl-edit-e465f7",
     "event": "approval_requested",
     "tool": "book_hotel",
     "args": {
@@ -105,9 +105,9 @@
     }
   },
   {
-    "ts": 1797896691.770397,
+    "ts": 1797935072.89777,
     "agent_name": "booker",
-    "thread_id": "hitl-edit-72e3d9",
+    "thread_id": "hitl-edit-e465f7",
     "event": "approval_decided",
     "decision": "edit",
     "approver_id": "ops-demo",
@@ -115,23 +115,23 @@
     "recalculated": true
   },
   {
-    "ts": 1797896692.0813189,
+    "ts": 1797935073.39121,
     "agent_name": "booker",
-    "thread_id": "hitl-edit-72e3d9",
+    "thread_id": "hitl-edit-e465f7",
     "event": "tool_call",
     "tool": "book_hotel"
   },
   {
-    "ts": 1797896692.0814168,
+    "ts": 1797935073.3912792,
     "agent_name": "booker",
-    "thread_id": "hitl-edit-72e3d9",
+    "thread_id": "hitl-edit-e465f7",
     "event": "booking_created",
-    "booking_id": "BK-9bd5fa5c"
+    "booking_id": "BK-3771c87e"
   },
   {
-    "ts": 1797896692.082654,
+    "ts": 1797935073.3925388,
     "agent_name": "booker",
-    "thread_id": "hitl-edit-72e3d9",
+    "thread_id": "hitl-edit-e465f7",
     "event": "final",
     "stop_reason": "completed"
   }

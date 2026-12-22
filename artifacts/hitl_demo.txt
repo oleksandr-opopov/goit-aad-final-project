@@ -1,23 +1,23 @@
 [approve] запит: Забронюй готель у Парижі на 2 ночі
-  thread: hitl-approve-c589eb
+  thread: hitl-approve-6f5c30
   awaiting_approval: book_hotel {'city': 'Paris', 'nights': 2, 'total_cost_eur': 200}
   allowed: ['approve', 'edit', 'reject'], editable: ['nights', 'total_cost_eur']
   рішення оператора: {'decision': 'approve', 'approver_id': 'ops-demo'}
   stop_reason: completed
-  answer: Бронювання підтверджено: Paris, 2 ніч(і), сума 200 EUR (номер BK-4c9a97f6).
+  answer: Бронювання підтверджено: Paris, 2 ніч(і), сума 200 EUR (номер BK-fe827f1c).
 
 [reject] запит: Забронюй готель у Римі на 1 ніч
-  thread: hitl-reject-a6f21f
-  awaiting_approval: book_hotel {'city': 'Рим', 'nights': 1, 'total_cost_eur': 100}
+  thread: hitl-reject-c4169c
+  awaiting_approval: book_hotel {'city': 'Rome', 'nights': 1, 'total_cost_eur': 100}
   allowed: ['approve', 'edit', 'reject'], editable: ['nights', 'total_cost_eur']
   рішення оператора: {'decision': 'reject', 'approver_id': 'ops-demo', 'reason': 'не потрібно зараз'}
   stop_reason: rejected
   answer: Бронювання відхилено оператором.
 
 [edit] запит: Забронюй готель у Берліні на 3 ночі
-  thread: hitl-edit-72e3d9
+  thread: hitl-edit-e465f7
   awaiting_approval: book_hotel {'city': 'Берлін', 'nights': 3, 'total_cost_eur': 300}
   allowed: ['approve', 'edit', 'reject'], editable: ['nights', 'total_cost_eur']
   рішення оператора: {'decision': 'edit', 'approver_id': 'ops-demo', 'edits': {'nights': 2}}
   stop_reason: completed
-  answer: Бронювання підтверджено: Берлін, 2 ніч(і), сума 200 EUR (номер BK-9bd5fa5c).
+  answer: Бронювання підтверджено: Берлін, 2 ніч(і), сума 200 EUR (номер BK-3771c87e).

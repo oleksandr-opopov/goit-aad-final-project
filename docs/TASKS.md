@@ -100,10 +100,10 @@
 | ID | Задача | Результат | Залежить | Вимога | Год | Стан |
 |---|---|---|---|---|---|---|
 | T-601 | `README.md` у корені: архітектура (діаграма), MCP-опис, запуск (локально і в контейнерах), аналіз результатів, посилання на trace, матриця OWASP, немітиговане | `README.md` | T-405, T-506 | GEN-06 | 0.4 | ✅ 2026-12-22 `README.md`: архітектура, MCP, запуск, результати, OWASP, немітиговане |
-| T-602 | Звірка `docs/` з кодом (ролі, allowlist, endpoints, перелік tools) | оновлені файли | усі | USR-04 | 0.2 | ☐ |
+| T-602 | Звірка `docs/` з кодом (ролі, allowlist, endpoints, перелік tools) | оновлені файли | усі | USR-04 | 0.2 | ◐ 2026-12-22: endpoints, MCP tools і allowlist звірено з кодом; у README виправлено роль `general` (4 tools). Решта docs — за потреби |
 | T-603 | `requirements.txt` у корені (`pip freeze` ядра з `==`); окремі `requirements.txt` у кожному сервісі; digest базового образу при здачі | файли | T-508 | GEN-04, SEC-12 | 0.1 | ✅ 2026-12-22: `requirements.txt` (прямі, `==`), `requirements.lock.txt` (125 пакетів), digest базових образів у CONTAINERS §17 |
-| T-604 | Пакування `HW3_<Прізвище>.zip`: root-артефакти; з `runtime/` — `agent_state.db` і `chroma_db/`; `artifacts/`; без `.env`, `.venv`, `__pycache__` | zip | T-601…T-603 | GEN-05 | 0.1 | ☐ |
-| T-605 | Фінальна перевірка: pytest, демо, чеклист REQUIREMENTS, production-чек-лист (COVERAGE §5) | протокол перевірки | T-604 | GEN-07, NFR-08 | 0.2 | ☐ |
+| T-604 | Пакування `HW3_<Прізвище>.zip`: root-артефакти; з `runtime/` — `agent_state.db` і `chroma_db/`; `artifacts/`; без `.env`, `.venv`, `__pycache__` | zip | T-601…T-603 | GEN-05 | 0.1 | ◐ 2026-12-22: `HW3_draft.zip` зібрано (150 записів, без `.env`, `.venv`, `__pycache__`, `target/`); перевірка ключів і PII пройдена. Назва `HW3_<Прізвище>.zip` — після відповіді на прізвище |
+| T-605 | Фінальна перевірка: pytest, демо, чеклист REQUIREMENTS, production-чек-лист (COVERAGE §5) | протокол перевірки | T-604 | GEN-07, NFR-08 | 0.2 | ◐ 2026-12-22: pytest 119, crew 15, Rust (shared 2, gateway 18, partner 5, feedback 1, records 5 + integration), демо HITL. Чек-лист REQUIREMENTS і COVERAGE §5 — відкрито |
 
 ## W7. Етап B: повний BN2 (опційно; Q-09)
 
