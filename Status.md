@@ -6,7 +6,7 @@
 
 - Локальний стек `fp-travel` (Kiri) піднятий: 9 сервісів, усі `healthy`.
 - Приймання W5b пройдено: S2 (бронювання з погодженням), S3 (верифікація у партнера), S4 (оцінка відгуку, блокування ін'єкції).
-- K-VER-01…15 перевірено. Дві перевірки з уточненнями: K-VER-12 (скан виконано, знахідки не розібрано) і K-VER-13 (`up` на Podman не виконувався).
+- K-VER-01…15 перевірено. Дві перевірки з уточненнями: K-VER-12 (розібрано, §17 і §20) і K-VER-13 (`up` на Podman не виконано: диск VM заповнений, §21).
 - Усі зміни закомічено локально, без push. Робоче дерево чисте.
 
 ## 2. Що зроблено і результат
@@ -34,8 +34,8 @@
 | K-VER-09 | HITL approve, запис у `approval_log` | ✅ | `approver_id: kver-ops` |
 | K-VER-10 | kill/restart orchestrator, `pending_approval` той самий | ✅ | порівняно побайтно |
 | K-VER-11 | gateway без Python, orchestrator без chromadb | ✅ | `pip list` |
-| K-VER-12 | Скан образу `fp-gateway:dev` | ◐ звіт є, 1046 знахідок не розібрано | `artifacts/scan/gateway.json` |
-| K-VER-13 | `config` на Kiri і Podman | ◐ `up` на Podman не виконувався | rc=0 |
+| K-VER-12 | Скан образу `fp-gateway:dev` | ✅ 1046 → 194 після рантайму на debian:trixie-slim | `artifacts/scan/gateway.json`, `gateway_slim2.json` |
+| K-VER-13 | `config` на Kiri і Podman; `up` на Podman | ◐ `config` rc=0; `up` заблоковано місцем на диску VM | §21 |
 | K-VER-14 | Запис у `/data/state` (UID 10001), `kiri compose cp` | ✅ | копія `agent_state.db` |
 | Діагностика | `crew-agents/Dockerfile` не копіював `crew_quality.py` | ✅ виправлено | `3186a5f` |
 | Діагностика | `.dockerignore` не виключав `crew-agents/.venv` (195 МБ у build context) | ✅ виправлено | `3186a5f` |
@@ -80,7 +80,7 @@
 - S2.1 флейк: перший крок бронювання вимагає виклику інструмента (`tool_choice=required`). Після змін W5b 10 з 10 прогонів 7/7; до змін 2 збої S2.1 у 16 прогонах.
 - Outbox для подій бронювання (`event_outbox.py`) з релеєм; релей відгуків у feedback-service для `event_pending` і `quality_pending`.
 - records-service: 5 unit-тестів без БД; feedback-релей: 3 інтеграційні тести на тимчасовій PostgreSQL 16.
-- K-VER-12: скан розібрано (CONTAINERS §17). `curl` прибрано з образу gateway, healthcheck вбудований; 1046 → 874 знахідки.
+- K-VER-12: скан розібрано (CONTAINERS §17, §20). Рантайм gateway на debian:trixie-slim з ca-certificates; healthcheck вбудований; 1046 → 194 знахідки, компіляторів немає.
 - T-603: lock-файл кореня (125 пакетів), digest базових образів, виправлено дрейф venv (anyio/trio) у тесті MCP.
 - Red-team 6/6; eval SC 7/7; W5b 7/7.
 
