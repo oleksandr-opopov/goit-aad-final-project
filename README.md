@@ -214,6 +214,8 @@ kiri compose -p fp-travel down -v      # видаляє томи: стан аг�
 | `agent_state.db`, `outbox.db` (SQLite-тести і fallback) | volume `fp-travel_agent-state` | `scripts/collect_logs.sh` |
 | Стан оркестратора і outbox у PostgreSQL | схеми `orchestrator`, `records` у `records-db` | `scripts/backup_postgres.sh` |
 
+Повний опис (формати, поля, обсяги, ризики): [docs/LOGGING.md](docs/LOGGING.md).
+
 Збір усього в локальну папку `logs/<UTC-мітка>/` (каталог git-ignored):
 
 ```bash
