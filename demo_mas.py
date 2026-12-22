@@ -11,11 +11,13 @@ import sys
 import uuid
 from pathlib import Path
 
+import httpx
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from mas_langgraph import LLMBrain, build_graph, load_mcp_tools, run_query
+from tls import ca_verify
 from tools_legacy import calculate
 from trajectory_logger import TrajectoryLogger
 
@@ -37,6 +39,7 @@ def _llm() -> ChatOpenAI:
     key = os.getenv("OPENCODE_API_KEY")
     if not key:
         sys.exit("OPENCODE_API_KEY не задано в .env")
+    verify = ca_verify()  # RSK-03: корпоративний TLS-проксі; перевірка не вимикається
     return ChatOpenAI(
         model=os.getenv("OPENCODE_GO_MODEL", "claude-haiku-5-5"),
         base_url="https://opencode.ai/inference/go/openai/v1",
@@ -44,6 +47,8 @@ def _llm() -> ChatOpenAI:
         default_headers={"x-opencode-session": str(uuid.uuid4())},
         max_retries=2,
         timeout=60,
+        http_client=httpx.Client(verify=verify, timeout=60),
+        http_async_client=httpx.AsyncClient(verify=verify, timeout=60),
     )
 
 

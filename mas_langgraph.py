@@ -21,6 +21,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from guardrails import RISKY_TOOLS, TOOL_PERMISSIONS, tool_guardrail
+from observability import trace
 from hitl import approval_gate, priced_args
 from trajectory_logger import TrajectoryLogger
 
@@ -161,6 +162,7 @@ def _as_text(result: Any) -> str:
     return json.dumps(result, ensure_ascii=False)
 
 
+@trace("mcp.call_tool")  # T-401: трасування MCP-виклику (no-op без OBSERVABILITY=langsmith)
 async def _call_tool(tool: Any, args: dict[str, Any]) -> str:
     return _as_text(await tool.ainvoke(args))
 

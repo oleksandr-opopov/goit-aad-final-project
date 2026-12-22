@@ -11,14 +11,27 @@ endpoint напряму через OpenAI SDK, тож формат повідо�
 
 from __future__ import annotations
 
+import os
 import uuid
+from pathlib import Path
 from typing import Any
 
+import httpx
 from crewai.llms.base_llm import BaseLLM
 from openai import OpenAI
 from pydantic import PrivateAttr
 
 OPENCODE_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
+
+
+def _ca_verify() -> bool | str:
+    """RSK-03: OPENCODE_CA_BUNDLE — PEM з коренем корпоративного CA; перевірка не вимикається."""
+    path = os.getenv("OPENCODE_CA_BUNDLE", "").strip()
+    if not path:
+        return True
+    if not Path(path).is_file():
+        raise FileNotFoundError(f"OPENCODE_CA_BUNDLE: файл не знайдено: {path}")
+    return path
 
 
 def _normalize(messages: Any) -> list[dict[str, Any]]:
@@ -50,6 +63,7 @@ class OpenCodeLLM(BaseLLM):
             default_headers={"x-opencode-session": str(uuid.uuid4())},  # Go вимагає заголовок сесії
             max_retries=2,
             timeout=120,
+            http_client=httpx.Client(verify=_ca_verify(), timeout=120),  # RSK-03: корпоративний CA з OPENCODE_CA_BUNDLE
         )
 
     def supports_function_calling(self) -> bool:
