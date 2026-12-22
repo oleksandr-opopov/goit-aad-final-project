@@ -14,6 +14,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from knowledge_base import DOCS, search as kb_search
+from observability import configure as configure_observability, trace
 
 # Логи йдуть у stderr: у режимі stdio stdout зайнятий протоколом MCP, тож туди не пишемо.
 log = logging.getLogger("mcp_server")
@@ -40,6 +41,7 @@ def _clean_city(city: str) -> str:
 
 
 @mcp.tool()
+@trace("mcp.get_weather", "tool")
 def get_weather(
     city: Annotated[str, Field(description="Назва міста англійською")],
 ) -> dict:
@@ -54,6 +56,7 @@ def get_weather(
 
 
 @mcp.tool()
+@trace("mcp.convert_currency", "tool")
 def convert_currency(
     amount: Annotated[float, Field(gt=0, description="Сума, більша за нуль")],
     from_code: Annotated[str, Field(min_length=3, max_length=3, description="Код валюти, напр. USD")],
@@ -71,6 +74,7 @@ def convert_currency(
 
 
 @mcp.tool()
+@trace("mcp.get_city_info", "tool")
 def get_city_info(
     city: Annotated[str, Field(description="Назва міста англійською")],
 ) -> dict:
@@ -85,6 +89,7 @@ def get_city_info(
 
 
 @mcp.tool()
+@trace("mcp.search_knowledge", "tool")
 def search_knowledge(
     query: Annotated[str, Field(min_length=2, max_length=300, description="Запит англійською")],
     top_k: Annotated[int, Field(ge=1, le=10, description="Скільки документів повернути")] = 3,
@@ -131,6 +136,7 @@ def _partner_book(city: str, nights: int, total_cost_eur: float, request_id: str
 
 
 @mcp.tool()
+@trace("mcp.book_hotel", "tool")
 def book_hotel(
     city: Annotated[str, Field(description="Місто бронювання")],
     nights: Annotated[int, Field(ge=1, le=30, description="Кількість ночей")],
@@ -217,12 +223,16 @@ def build_http_app(token: str):
 
     allowed = [h.strip() for h in os.getenv("MCP_ALLOWED_HOSTS", "mcp-travel:*,localhost:*,127.0.0.1:*").split(",") if h.strip()]
     mcp.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=allowed)
+    from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
+
     app = mcp.streamable_http_app()
     app.add_route("/healthz", healthz, methods=["GET"])
-    return BearerAuth(app, token) if token else app
+    traced = OpenTelemetryMiddleware(app)  # Q-14: traceparent від orchestrator продовжує трасу інструмента
+    return BearerAuth(traced, token) if token else traced
 
 
 if __name__ == "__main__":
+    configure_observability(instrument=())  # Langfuse, якщо OBSERVABILITY=langfuse; інакше no-op
     # MCP_TRANSPORT=stdio (за замовчуванням, розробка) або streamable-http (контейнер, T-106/T-503)
     transport = os.getenv("MCP_TRANSPORT", "stdio")
     if transport == "streamable-http":

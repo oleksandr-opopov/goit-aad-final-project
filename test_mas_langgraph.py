@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage
 
 from mas_langgraph import (
     TOOL_PERMISSIONS,
@@ -180,3 +180,82 @@ async def test_adapter_list_output_is_parsed_into_documents():
     out = await run_query(graph, "Шенген страховка", "t-list")
     assert out["stop_reason"] == "completed"
     assert out["answer"] == "grounded:1"
+
+
+async def test_general_route_sees_previous_turn_in_thread():
+    # Q-29: general бачить попередній хід того самого потоку
+    from langgraph.checkpoint.memory import MemorySaver
+
+    class RecordingBrain(ScriptedBrain):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.seen: list[list[str]] = []
+
+        async def chat(self, messages, tool_names, require_tool=False):
+            self.seen.append([str(m.content) for m in messages])
+            return await super().chat(messages, tool_names, require_tool)
+
+    brain = RecordingBrain(route="general", chats=[
+        AIMessage(content="перша відповідь"), AIMessage(content="друга відповідь"),
+    ])
+    graph = build_graph(brain, _tools(), checkpointer=MemorySaver())
+    await run_query(graph, "Перше питання", "t-hist")
+    await run_query(graph, "Друге питання", "t-hist")
+    assert "Перше питання" in brain.seen[1] and "перша відповідь" in brain.seen[1]
+
+
+class _RecordingLLM:
+    """Фейковий chat-model: запам'ятовує, що йому відправили (RES-12)."""
+
+    def __init__(self) -> None:
+        self.sent: list[list[BaseMessage]] = []
+
+    def with_structured_output(self, schema):
+        return self
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    async def ainvoke(self, messages, *args, **kwargs):
+        self.sent.append(list(messages))
+        return AIMessage(content="ok")
+
+
+async def test_llm_provider_receives_masked_input_only():
+    from langchain_core.messages import HumanMessage
+
+    from mas_langgraph import LLMBrain
+
+    llm = _RecordingLLM()
+    brain = LLMBrain(llm, [])
+    await brain.route("мій email ivan@example.com")
+    await brain.translate_en("телефон +380671234567")
+    await brain.answer("картка 4111 1111 1111 1111", ["док"])
+    original = HumanMessage("пишіть ivan@example.com")
+    await brain.chat([original], [])
+    sent = json.dumps([[m.content for m in msgs] for msgs in llm.sent], ensure_ascii=False)
+    assert "ivan@example.com" not in sent and "671234567" not in sent and "4111 1111" not in sent
+    assert "[EMAIL_REDACTED]" in sent and "[PHONE_REDACTED]" in sent and "[CARD_REDACTED]" in sent
+    assert original.content == "пишіть ivan@example.com"  # стан графа не змінюється
+
+
+async def test_planner_sees_previous_turn_in_thread():
+    # Q-29: planner отримує попередні репліки потоку
+    from langgraph.checkpoint.memory import MemorySaver
+
+    class RecordingPlanBrain(ScriptedBrain):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.plan_queries: list[str] = []
+
+        async def plan(self, query, tool_names):
+            self.plan_queries.append(query)
+            return []
+
+    brain = RecordingPlanBrain(route="planner")
+    graph = build_graph(brain, _tools(), checkpointer=MemorySaver())
+    await run_query(graph, "Перше питання про Шенген", "t-plan-hist")
+    await run_query(graph, "А друге?", "t-plan-hist")
+    assert "Перше питання про Шенген" in brain.plan_queries[1]
+    assert "Поточний запит: А друге?" in brain.plan_queries[1]
+

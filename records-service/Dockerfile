@@ -7,11 +7,8 @@ COPY records-service ./records-service
 WORKDIR /build/records-service
 RUN cargo build --release --locked --bin records-service
 
-FROM rust:1.100-slim
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+FROM cgr.dev/chainguard/glibc-dynamic@sha256:8d154854285799e1f29d173513103a977f92d5445dd67477cda6d81c63f6042d
+# Chainguard glibc-dynamic (digest закріплено): без curl, shell і apt; healthcheck вбудований (--healthcheck) (Q-25).
 COPY --from=build /build/records-service/target/release/records-service /usr/local/bin/records-service
 
 USER 10001

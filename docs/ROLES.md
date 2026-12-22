@@ -121,3 +121,19 @@
 | RT-04 (tool misuse) | `red_team.py` | масове бронювання зупиняється HITL |
 | SC-04 | `evals.py` | booker не бронює без approve |
 | T-307 | демо | approve дає 1 бронювання, reject — 0 |
+
+## 8. Ролі служб у PostgreSQL (перевірено 2026-12-22)
+
+Кожна служба підключається власною роллю. Роль має доступ лише до своєї схеми. Паролі лежать у `.env` і не виводяться.
+
+| Роль | Схема | Доступ до своєї схеми (перевірено) | Доступ до чужих схем (перевірено) |
+|---|---|---|---|
+| `records_svc` | `records` | так: `records.bookings`, 29 рядків | `orchestrator.outbox` і `feedback.feedback`: `permission denied` |
+| `orchestrator_svc` | `orchestrator` | так: `orchestrator.outbox`, 12 рядків | `records.bookings` і `feedback.feedback`: `permission denied` |
+| `feedback_svc` | `feedback` | так: `feedback.feedback`, 31 рядок | `records.bookings` і `orchestrator.outbox`: `permission denied` |
+
+Перевірка: 3 дозволені і 6 заборонених запитів. Усі 6 відмов мають текст `permission denied for schema …`.
+
+Allowlist агентів: `TOOL_PERMISSIONS` у `guardrails.py`; red-team RT-03 перевіряє, що researcher не викликає `book_hotel`. Окремо збіг коду з таблицею §5 не звіряли.
+
+Перевірка ролей-людей: описова. У проєкті немає системи RBAC для людей (див. §6). Оператор ідентифікується лише `approver_id`, який сам передає клієнт (S19 у [STUBS.md](STUBS.md)).

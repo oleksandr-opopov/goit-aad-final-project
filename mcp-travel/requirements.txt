@@ -1,5 +1,7 @@
 mcp==1.30.0
 pydantic==2.14.4
 uvicorn==0.38.0
+langfuse==5.3.0
+opentelemetry-instrumentation-asgi==0.67b2
 chromadb==1.5.9
 tokenizers==0.22.1

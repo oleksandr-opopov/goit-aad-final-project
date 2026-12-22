@@ -22,7 +22,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
-from guardrails import RISKY_TOOLS, TOOL_PERMISSIONS, tool_guardrail
+from guardrails import RISKY_TOOLS, TOOL_PERMISSIONS, mask_pii, tool_guardrail
 from observability import trace
 from hitl import approval_gate, priced_args
 from trajectory_logger import TrajectoryLogger
@@ -84,6 +84,26 @@ ANSWER_PROMPT = (
 BOOKING_TEMPLATE = "Бронювання підтверджено: {city}, {nights} ніч(і), сума {total_cost_eur:g} EUR (номер {booking_id})."
 
 
+HISTORY_MESSAGES = 10  # Q-29: скільки останніх реплік потоку бачить general (без tool-повідомлень)
+PLAN_AGENTS = ("planner", "researcher", "general")  # маршрути без спільної історії в booker
+
+
+def _dialog_history(state: Any) -> list[BaseMessage]:
+    """Q-29: попередні репліки потоку (людина і фінальні відповіді) без tool-викликів і tool-повідомлень."""
+    kept = [m for m in state.get("messages", [])
+            if isinstance(m, HumanMessage) or (isinstance(m, AIMessage) and not m.tool_calls)]
+    return kept[-HISTORY_MESSAGES:]
+
+
+def _query_with_history(state: Any) -> str:
+    """Q-29: для planner і researcher попередні репліки потоку додаються до запиту (контекст для LLM і крю)."""
+    history = _dialog_history(state)
+    if not history:
+        return state["query"]
+    lines = [f"{'Користувач' if isinstance(m, HumanMessage) else 'Асистент'}: {str(m.content)[:500]}" for m in history]
+    return "Попередні репліки:\n" + "\n".join(lines) + f"\nПоточний запит: {state['query']}"
+
+
 class MASState(TypedDict, total=False):
     query: str
     thread_id: str
@@ -113,6 +133,22 @@ def _strip_fence(text: str) -> str:
     return t.strip()
 
 
+def _mask(text: str) -> str:
+    """RES-12 / NFR-05: до LLM-провайдера йде маскований текст (email, телефон, картка тощо)."""
+    return mask_pii(text)[0]
+
+
+def _mask_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Маскує текст реплік людини, моделі і tools; об'єкти стану не змінюються (копії)."""
+    out: list[BaseMessage] = []
+    for m in messages:
+        if isinstance(m, (HumanMessage, AIMessage, ToolMessage)) and isinstance(m.content, str):
+            out.append(m.model_copy(update={"content": _mask(m.content)}))
+        else:
+            out.append(m)
+    return out
+
+
 class LLMBrain:
     """Реальна LLM (OpenAI-сумісний endpoint OpenCode Go)."""
 
@@ -123,7 +159,7 @@ class LLMBrain:
     async def route(self, query: str) -> Route:
         try:
             decision = await self.llm.with_structured_output(RouteDecision).ainvoke(
-                [SystemMessage(SUPERVISOR_PROMPT), HumanMessage(query)]
+                [SystemMessage(SUPERVISOR_PROMPT), HumanMessage(_mask(query))]
             )
             return decision.action
         except Exception:  # невалідний вихід → general (AGENTS §3)
@@ -138,14 +174,14 @@ class LLMBrain:
         )
         try:
             result = await self.llm.with_structured_output(Plan).ainvoke(
-                [SystemMessage(prompt), HumanMessage(query)]
+                [SystemMessage(prompt), HumanMessage(_mask(query))]
             )
             return result.steps
         except Exception:  # модель інколи обгортає JSON у ```json (знайдено в live evals, SC-02)
             pass
         try:
             raw = await self.llm.ainvoke([SystemMessage(prompt + " Відповідь — лише JSON за схемою Plan."),
-                                          HumanMessage(query)])
+                                          HumanMessage(_mask(query))])
             return Plan.model_validate_json(_strip_fence(str(raw.content))).steps
         except Exception:
             return []  # план не складено: planner завершує з no_valid_steps, без падіння графа
@@ -154,18 +190,18 @@ class LLMBrain:
         allowed = [t for t in self._tools if t.name in tool_names]  # allowlist для кожного агента
         # require_tool: модель мусить викликати інструмент (tool_choice=required), а не відповідати текстом
         kwargs = {"tool_choice": "required"} if require_tool else {}
-        return await self.llm.bind_tools(allowed, **kwargs).ainvoke(messages)
+        return await self.llm.bind_tools(allowed, **kwargs).ainvoke(_mask_messages(messages))
 
     async def translate_en(self, text: str) -> str:
         out = await self.llm.ainvoke(
-            [SystemMessage("Translate to English. Output only the translation."), HumanMessage(text)]
+            [SystemMessage("Translate to English. Output only the translation."), HumanMessage(_mask(text))]
         )
         return str(out.content).strip()
 
     async def answer(self, query: str, docs: list[str]) -> str:
         context = "\n".join(f"- {d}" for d in docs)
         out = await self.llm.ainvoke(
-            [SystemMessage(ANSWER_PROMPT), HumanMessage(f"Запит: {query}\nДокументи:\n{context}")]
+            [SystemMessage(ANSWER_PROMPT), HumanMessage(f"Запит: {_mask(query)}\nДокументи:\n{context}")]
         )
         return str(out.content)
 
@@ -234,7 +270,7 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
         allowed = tools_for("planner", tools_by_name)
         names = [t.name for t in allowed]
         specs = [f"{t.name}({', '.join(t.args)})" for t in allowed]  # сигнатури для планувальника
-        steps = await brain.plan(state["query"], specs)
+        steps = await brain.plan(_query_with_history(state), specs)
         valid = [s for s in steps if s.tool in names][: LIMITS["max_plan_steps"]]
         dropped = len(steps) - len(valid)
         if dropped:
@@ -249,7 +285,7 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
             _record(state, "planner", "tool_call", tool=step.tool)
         docs = [r["output"] for r in results if "output" in r]
         # ponytail: replanner не реалізовано, один прохід плану; додамо, якщо план не покриває запит
-        answer = await brain.answer(state["query"], docs) if docs else "Не вдалося скласти план з даними."
+        answer = await brain.answer(_query_with_history(state), docs) if docs else "Не вдалося скласти план з даними."
         stop = "completed" if docs else "no_valid_steps"
         return {"plan": [s.model_dump() for s in valid], "step_results": results, "answer": answer,
                 "stop_reason": stop, "agent": "planner"}
@@ -257,7 +293,7 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
     async def researcher(state: MASState) -> dict:
         if research_fn is not None:  # W2b: researcher-крю в crew-agents
             try:
-                out = await research_fn(state["query"], state.get("thread_id", ""))
+                out = await research_fn(_query_with_history(state), state.get("thread_id", ""))
             except Exception as exc:  # ARCH-10: без вигадування відповіді
                 _record(state, "researcher", "crew_error", error=str(exc))
                 return {"answer": "Сервіс пошуку тимчасово недоступний; відповідь не сформовано.",
@@ -281,7 +317,7 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
         if not docs:
             return {"answer": "У базі знань немає відповіді на це питання.", "stop_reason": "no_documents",
                     "agent": "researcher"}
-        answer = await brain.answer(state["query"], docs)
+        answer = await brain.answer(_query_with_history(state), docs)
         return {"answer": answer, "stop_reason": "completed", "agent": "researcher"}
 
     async def general(state: MASState) -> dict:
@@ -290,7 +326,8 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
     async def _react_loop(agent: str, state: MASState) -> dict:
         allowed = tools_for(agent, tools_by_name)
         names = [t.name for t in allowed]
-        messages: list[BaseMessage] = [SystemMessage(AGENT_PROMPTS[agent]), HumanMessage(state["query"])]
+        messages: list[BaseMessage] = [SystemMessage(AGENT_PROMPTS[agent]), *_dialog_history(state),
+                                        HumanMessage(state["query"])]
         repeats: dict[str, int] = {}
         steps = 0
         stop = "completed"
@@ -445,6 +482,8 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
 
     async def respond(state: MASState) -> dict:
         _record(state, state.get("agent", "respond"), "final", stop_reason=state.get("stop_reason"))
+        if state.get("agent") in PLAN_AGENTS and state.get("answer"):  # Q-29: репліка входить в історію потоку
+            return {"messages": [HumanMessage(state["query"]), AIMessage(content=state["answer"])]}
         return {}
 
     # ---------- граф ----------

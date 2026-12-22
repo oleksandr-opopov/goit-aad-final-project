@@ -86,7 +86,7 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IBAN_UA = re.compile(r"(?<![A-Z0-9])UA\d{27}(?!\d)")
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){15}\d(?!\d)")
 _PHONE = re.compile(r"(?<!\d)(?:\+380\d{9}|0\d{9})(?!\d)")
-_IPN = re.compile(r"(?<!\d)\d{10}(?!\d)")
+_IPN = re.compile(r"(?<![\w-])\d{10}(?![\w-])")  # Q-31: число з дефісом або літерою поруч — частина ідентифікатора
 _PASSPORT = re.compile(r"(?<![A-ZА-ЯІЇЄҐ])[A-ZА-ЯІЇЄҐ]{2}\d{6}(?!\d)")
 
 
@@ -112,12 +112,16 @@ def mask_pii(text: str) -> tuple[str, list[str]]:
     return text, found
 
 
+# Q-31: ключі-ідентифікатори не маскуються (10-значний session_id збігався з контрольною сумою РНОКПП)
+ID_KEYS = frozenset({"session_id", "thread_id", "request_id", "booking_id", "feedback_id"})
+
+
 def mask_value(value):
     """Рекурсивно маскує рядки у словниках і списках (для траєкторії та журналу)."""
     if isinstance(value, str):
         return mask_pii(value)[0]
     if isinstance(value, dict):
-        return {k: mask_value(v) for k, v in value.items()}
+        return {k: v if k in ID_KEYS else mask_value(v) for k, v in value.items()}
     if isinstance(value, list):
         return [mask_value(v) for v in value]
     return value

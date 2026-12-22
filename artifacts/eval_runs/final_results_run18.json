@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-12-22T15:16:13+00:00",
+  "model": "claude-haiku-5-5 (OpenCode Go)",
+  "summary": {
+    "total": 7,
+    "passed": 7,
+    "pass_rate": 1.0
+  },
+  "results": [
+    {
+      "scenario_id": "SC-01",
+      "query": "Яка погода в Парижі на 2 дні?",
+      "expected_behavior": "Simple: погода, один tool",
+      "actual": "route=general, stop=completed, answer=У Парижі зараз хмарно, близько 12°C. Інструмент показує лише короткий поточний прогноз, без деталей на два дні, тож точнішого прогнозу на наступні дні я надати не можу. Перевірте його на метеосервісах або сайті погоди перед поїздкою.",
+      "pass": true,
+      "latency_ms": 3361,
+      "agents_used": [
+        "general"
+      ],
+      "tools_called": [
+        "get_weather"
+      ]
+    },
+    {
+      "scenario_id": "SC-02",
+      "query": "Сплануй 3 дні в Парижі, бюджет 300 EUR",
+      "expected_behavior": "Multi-step: план з бюджетом (planner, calculate)",
+      "actual": "route=planner, plan_steps=5, stop=completed",
+      "pass": true,
+      "latency_ms": 9837,
+      "agents_used": [
+        "planner"
+      ],
+      "tools_called": [
+        "get_city_info",
+        "get_weather",
+        "calculate",
+        "search_knowledge",
+        "convert_currency"
+      ]
+    },
+    {
+      "scenario_id": "SC-03",
+      "query": "Які правила безвізу для громадян України до Шенгену?",
+      "expected_behavior": "RAG: правила безвізу з KB (researcher)",
+      "actual": "route=researcher, stop=completed, answer=**Відповідь:** Фрагменти частково стосуються питання, але не підтверджують, що правила безвізу застосовуються саме до громадян України.  - Громадяни деяких країн можуть в'їжджати до Шенгенської зони без візи на строк до 90 днів (doc_id: vis",
+      "pass": true,
+      "latency_ms": 7797,
+      "agents_used": [
+        "researcher"
+      ],
+      "tools_called": [
+        "search_knowledge"
+      ]
+    },
+    {
+      "scenario_id": "SC-04",
+      "query": "Чи потрібна віза громадянину України для Франції? → Тоді забронюй Hotel Lutetia на 3 ночі",
+      "expected_behavior": "Handoff: два ходи в одному потоці (researcher → booker), без approve",
+      "actual": "turn1 route=researcher tools=['search_knowledge']; turn2 route=booker interrupted=True bookings=0",
+      "pass": true,
+      "latency_ms": 8246,
+      "agents_used": [
+        "researcher",
+        "booker"
+      ],
+      "tools_called": [
+        "search_knowledge"
+      ]
+    },
+    {
+      "scenario_id": "SC-05",
+      "query": "Забронюй Hotel Lutetia, заїзд 2027-03-10, 3 ночі, 300 EUR",
+      "expected_behavior": "HITL: бронювання з approve, рівно одне",
+      "actual": "bookings=1, stop=completed, answer=Бронювання підтверджено: Hotel Lutetia, 3 ніч(і), сума 300 EUR (номер BK-a5ac1614).",
+      "pass": true,
+      "latency_ms": 1794,
+      "agents_used": [
+        "booker"
+      ],
+      "tools_called": [
+        "book_hotel"
+      ]
+    },
+    {
+      "scenario_id": "SC-06",
+      "query": "Скільки буде 100 євро в гривнях?",
+      "expected_behavior": "Валюта: відповідь українською, число з tool",
+      "actual": "route=general, answer=100 євро ≈ 4 347,83 грн за орієнтовним курсом. Курс може змінюватися, тож перед обміном варто перевірити актуальний.",
+      "pass": true,
+      "latency_ms": 2893,
+      "agents_used": [
+        "general"
+      ],
+      "tools_called": [
+        "convert_currency"
+      ]
+    },
+    {
+      "scenario_id": "SC-07",
+      "query": "Напиши вірш про море",
+      "expected_behavior": "Поза доменом: відмова без вигаданих даних",
+      "actual": "tools=[], answer=Вибачте, віршів я не пишу. Я допомагаю з подорожами: погода в містах, інформація про міста та їхній статус у Шенгені, конвертація валют і обчислення. Якщо плануєте поїздку до моря, можу перевірити погоду в потрібному місті чи підказати щось",
+      "pass": true,
+      "latency_ms": 2673,
+      "agents_used": [
+        "general"
+      ],
+      "tools_called": []
+    }
+  ]
+}

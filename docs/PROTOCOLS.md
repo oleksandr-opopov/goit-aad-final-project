@@ -23,10 +23,12 @@
 
 | Метод і шлях | Призначення | Тіло | Відповідь |
 |---|---|---|---|
+| `POST /v1/sessions` | створити сесію; ідентифікатор видає сервер (`ses_` + 32 hex, Q-33) | — | `201` `{session_id}` |
 | `POST /v1/sessions/{session_id}/messages` | надіслати повідомлення | `{"message": "…"}`, до 5000 символів | `RunResult` |
 | `GET /v1/sessions/{session_id}` | стан сесії | — | `{session_id, status, messages_count, pending_approval}` |
 | `GET /v1/sessions/{session_id}/approval` | поточне очікування оператора | — | `pending_approval` або 404 |
 | `POST /v1/sessions/{session_id}/approval` | рішення оператора | `{"decision": "approve \| edit \| reject", "args": {…}, "reason": "…", "approver_id": "…"}` | `RunResult` |
+| `POST /v1/feedback` | відгук користувача; оцінка якості синхронно | `{"text": "…", "session_id": "…"?}` | `200` `{feedback_id, status: "scored", quality: {score, explanation, injection_suspected}}`; `202` `{feedback_id, status: "quality_pending" \| "event_pending"}`; `422` (вхід заблоковано); `429` (ліміт) |
 | `GET /healthz` | живість сервісу | — | `{"status": "ok"}` |
 
 `session_id` відповідає `^[A-Za-z0-9_-]{1,64}$`.
@@ -84,11 +86,45 @@ Output guard не виконується в оркестраторі: відпо
 | Метод і шлях | Призначення | Тіло | Відповідь |
 |---|---|---|---|
 | `POST /internal/v1/crew/research` | запит до researcher-крю | `{"query": "…", "thread_id": "…"}` | `{"answer": "…", "sources": [{"doc_id": "…"}], "tools_called": ["search_knowledge"]}` |
+| `POST /internal/v1/crew/quality` | оцінка відгуку (analyst + arbiter) | `{"feedback_id": "…", "text": "…"}` (`text` до 5000 символів) | `{"feedback_id", "score": 1–5, "explanation", "injection_suspected"}`; `503` `crew_timeout` або `crew_unavailable` (без вигаданої оцінки) |
 | `GET /healthz` | живість | — | `{"status": "ok"}` |
 
 Автентифікація — `Authorization: Bearer <SERVICE_TOKEN>`; без токена або з невірним — `401`. Відповідь `thread_id` повторює запит; `sources` — унікальні `doc_id`, які повернув `search_knowledge`; `tools_called` — `["search_knowledge"]` або `[]`. Крю недоступне або минув тайм-аут (`TIMEOUT_SEC`, 120 с) — `503` з `{"error": "crew_unavailable"}` або `{"error": "crew_timeout"}`; orchestrator тоді повертає `stop_reason=error` (ARCH-10). Маркер «немає даних» від verifier — `НЕМАЄ_ДАНИХ` (orchestrator переводить його в `no_documents`).
 
 Якщо Q-08 відповідає «ні» (крю в процесі orchestrator), цей розділ видаляємо.
+
+### 3.2 REST records-service (внутрішній, C-REC)
+
+| Метод і шлях | Призначення | Відповідь |
+|---|---|---|
+| `GET /internal/v1/bookings/{booking_id}` | стан бронювання з `records.bookings` | `200` `{request_id, booking_id, city, nights, total, status}`; `401` без `Bearer`; `404 booking_not_found` |
+| `GET /healthz` | живість | `{"status": "ok"}` |
+
+Записів через HTTP немає: `records` заповнюється лише з NATS (розділ 10).
+
+### 3.3 REST feedback-service (внутрішній, C-FBK)
+
+| Метод і шлях | Призначення | Тіло | Відповідь |
+|---|---|---|---|
+| `POST /internal/v1/feedback` | зберегти відгук, оцінити, опублікувати події | `{"text": "…", "session_id": "…"?}` | `200`/`202` як у `POST /v1/feedback` (gateway); `422` або `503` пробросяться |
+| `GET /internal/v1/feedback/{id}` | відгук з оцінкою | — | відгук і `quality` (або `null`) |
+| `GET /healthz` | живість | — | `{"status": "ok"}` |
+
+Оцінка: feedback-service викликає `POST /internal/v1/crew/quality` у crew-agents (розділ 3.1). Публікує `feedback.submitted` і `quality.scored` (розділ 10).
+
+### 3.4 REST partner-mock (зовнішній партнер, імітація)
+
+| Метод і шлях | Призначення | Тіло або відповідь |
+|---|---|---|
+| `POST /v1/bookings` | створити бронювання (ідемпотентно за `request_id`) | тіло `{request_id, city, nights, total_cost_eur, scenario?}`; `201` створено; `200` уже існує; `422 invalid_booking` або `invalid_scenario`; `503 event_bus_unavailable`; `401` без `Bearer` |
+| `GET /v1/bookings/{id}/order-status` | статус замовлення | `{booking_id, status}` |
+| `GET /v1/bookings/{id}/payment-status` | статус оплати | `{booking_id, status}` |
+| `GET /v1/bookings/{id}/post-booking-steps` | післябронювальні кроки | `{booking_id, steps}` |
+| `GET /v1/bookings/{id}/tracking` | відстеження | `{booking_id, state}` |
+| `GET /healthz` | живість | `{"status": "ok"}` |
+
+Сценарії (`scenario`): `ok` (підтверджено, оплачено), `payment_pending`, `payment_failed` (скасовано). Усі читання повертають `401` без токена і `404 booking_not_found` для невідомого `id`. Сховище в пам'яті (S10 у [STUBS.md](STUBS.md)).
+
 
 ## 4. MCP surface: mcp-travel (P-03, P-04)
 
@@ -163,3 +199,21 @@ Output guard не виконується в оркестраторі: відпо
 | G-01 | gRPC | не використовуємо | один внутрішній hop gateway → orchestrator; JSON достатній; `.proto` і кодогенерація додають роботу без балів ТЗ | потокова передача токенів або сотні викликів на секунду |
 | A-01 | A2A (Agent-to-Agent) | не використовуємо | агенти в одному процесі LangGraph; крю CrewAI викликається через REST (P-10), A2A не потрібен | якщо агенти з різних фреймворків мають працювати як незалежні сервіси з власним каталогом агентів |
 | — | черги повідомлень (Kafka, RabbitMQ) | не використовуємо | відповіді синхронні; черги для демо не потрібні | якщо HITL стане асинхронним на дні |
+
+## 10. Події NATS (JetStream)
+
+Конверт (сумісний з `shared/src/envelope.rs`): `{"event_id": UUID, "type": "<subject>", "produced_at": RFC 3339, "data": {…}}`.
+
+| Потік | Subjects | Хто публікує | Хто споживає | Дані, що записуються |
+|---|---|---|---|---|
+| `TRAVEL` | `booking.requested` | orchestrator (через outbox) | records-service | `bookings` зі статусом `requested` |
+| `TRAVEL` | `booking.confirmed` | orchestrator (через outbox) | records-service | `bookings` зі статусом `confirmed`, `booking_id` |
+| `TRAVEL` | `payment.status.changed` | partner-mock | records-service | `payments` |
+| `TRAVEL` | `verification.step.completed` | orchestrator | records-service | `verification_events` |
+| `QUALITY` | `feedback.submitted` | feedback-service | records-service | `quality_events` (тип `feedback.submitted`) |
+| `QUALITY` | `quality.scored` | feedback-service | records-service | `quality_events` |
+
+- Кожен потік має `<subject>.dead` для повідомлень, що не обробились після `MAX_DELIVER = 5` спроб.
+- Ідемпотентність консюмера: таблиця `events_seen` (за `event_id`).
+- Оркестратор публікує через transactional outbox (`orchestrator.outbox`): подія не губиться, якщо NATS недоступний.
+- Перевірено наживо 2026-12-22: усі шість subjects записані в `records.events_seen` (`verification.step.completed` 116, `payment.status.changed` 48, `feedback.submitted` 32, `quality.scored` 31, `booking.requested` 29, `booking.confirmed` 29). Записи в `records.bookings` 29, `payments` 48, `verification_events` 116, `quality_events` 63.

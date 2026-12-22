@@ -8,12 +8,8 @@ RUN cargo build --release --locked --bin gateway
 
 # Рантайм: debian:trixie-slim (той самий glibc 2.41, що й у збірки). Без компіляторів, без curl:
 # healthcheck вбудований (`gateway --healthcheck`). CONTAINERS §17: скан gateway до переходу — 1046 знахідок.
-FROM debian:trixie-slim
-# ca-certificates: reqwest читає системні CA при старті (без них клієнт не збирається — тест: exit 101).
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/* \
- && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+FROM cgr.dev/chainguard/glibc-dynamic@sha256:8d154854285799e1f29d173513103a977f92d5445dd67477cda6d81c63f6042d
+# Chainguard glibc-dynamic (digest закріплено): лише glibc, libgcc і системні CA, які читає reqwest; без shell і apt (Q-25).
 COPY --from=build /src/target/release/gateway /usr/local/bin/gateway
 
 USER 10001

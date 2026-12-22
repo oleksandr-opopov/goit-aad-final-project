@@ -546,6 +546,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fp-shared"
+version = "0.1.0"
+dependencies = [
+ "async-nats",
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -777,20 +792,6 @@ name = "httpdate"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "62d75c6c4b2ce8385bdbe2bd2355b3df6a50f75d42b18d460d05c6e094c025b3"
-
-[[package]]
-name = "fp-shared"
-version = "0.1.0"
-dependencies = [
- "async-nats",
- "chrono",
- "serde",
- "serde_json",
- "subtle",
- "tokio",
- "tracing",
- "uuid",
-]
 
 [[package]]
 name = "hybrid-array"
@@ -1361,9 +1362,9 @@ version = "0.1.0"
 dependencies = [
  "async-nats",
  "axum",
+ "fp-shared",
  "futures",
  "http-body-util",
- "fp-shared",
  "serde",
  "serde_json",
  "sqlx",

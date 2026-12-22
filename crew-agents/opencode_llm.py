@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 from crewai.llms.base_llm import BaseLLM
-from langsmith import traceable
+from observability import trace
 from openai import OpenAI
 from pydantic import PrivateAttr
 
@@ -80,8 +80,8 @@ class OpenCodeLLM(BaseLLM):
         }
         if tools:
             kwargs["tools"] = tools
-        # Кожен виклик моделі — окремий LLM-run у LangSmith (RSK-16); без трасування — той самий виклик
-        chat = traceable(name="opencode_chat", run_type="llm")(self._client.chat.completions.create)
+        # Кожен виклик моделі — окремий LLM-спан у Langfuse (RSK-16); без трасування — той самий виклик
+        chat = trace("opencode_chat", "llm")(self._client.chat.completions.create)
         resp = chat(**kwargs)
         msg = resp.choices[0].message
         if msg.tool_calls:

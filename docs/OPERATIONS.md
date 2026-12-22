@@ -173,3 +173,62 @@ kiri compose down                             # зупинка
 Статус на момент запису: з вимкненим VPN кроки не потрібні, S2/S3/S4 пройдено (CONTAINERS §13). Кроки лишаються на випадок повторного увімкнення VPN з Zscaler.
 
 **Знайдено під час W5b.** `crew-agents/Dockerfile` не копіював `crew_quality.py`; образ падав на імпорті (виправлено).
+
+## 12. Здоров'я, сповіщення і перевірка відмов (2026-12-22)
+
+**Здоров'я.** `scripts/healthcheck.py`: 21 перевірка, усі `OK`, код `0` (контейнери, 9 внутрішніх endpoints і heartbeat ChromaDB, публічний gateway, PostgreSQL). Звіти: `logs/health/`.
+
+**Наскрізна перевірка (`--smoke`) не пройшла.** `POST /v1/sessions/{id}/messages` повернув `503 orchestrator_unavailable`. Причина: orchestrator не може звернутися до LLM. З хоста `opencode.ai` відповідає через корпоративний перехоплюючий проксі Zscaler (VPN увімкнено). macOS довіряє його кореневому сертифікату, контейнери ні, і перевірка сертифіката в контейнері падає (`CERTIFICATE_VERIFY_FAILED`). Перевірку TLS не вимикали (RSK-03).
+
+**Оновлення 2026-12-22:** після вимкнення VPN `opencode.ai` відповідає з хоста і з контейнера (сертифікат Google Trust Services), `--smoke` пройшов: SC-01 `completed`, `get_weather`, 3582 мс, код `0`.
+
+Що потрібно зробити, щоб відновити LLM з увімкненим VPN (варіант не обрано, див. Q-32):
+- вимкнути VPN на час запусків, як раніше (тоді перевірка стандартна і працює);
+- або отримати від ІТ кореневий сертифікат Zscaler у PEM, покласти в `certs/corp-ca.pem` (папки в репозиторії зараз немає), примонтувати в контейнери і задати `OPENCODE_CA_BUNDLE`. Цей варіант описано в CONTAINERS §6, але монтування в `compose.yaml` ще не зроблено.
+
+Знайдено: `/healthz` orchestrator-а зеленим, поки LLM недоступний. Тобто звичайна перевірка не бачить цього збою. Саме тому `--smoke` потрібен для глибокої перевірки.
+
+**Тест відмов (вживу):**
+
+| Збій | Очікування | Результат |
+|---|---|---|
+| зупинено crew-agents, запит researcher | відповідь без вигадування | `200`, `status: error`, «Сервіс пошуку тимчасово недоступний; відповідь не сформовано» |
+| зупинено chroma-db, MCP `search_knowledge` | `kb_unavailable` з причиною | `status: error`, `error: kb_unavailable`, поле `detail` з типом винятку; traceback у логах mcp-travel (за кодом `log.exception`) |
+| зупинено chroma-db, запит через crew | відповідь без документів | `200`, `НЕМАЄ_ДАНИХ` |
+| перезапуск chroma-db без перезапуску mcp-travel | пошук відновлюється | так, за попередньою сесією (у цій не повторювали) |
+| критичний збій (неіснуючий проєкт) | код `2`, webhook | так |
+| некритичний збій (crew-agents зупинено) | код `1`, webhook | так |
+
+crew-agents після тесту перезапущено і перевірено як `healthy`.
+
+**Тести Rust (2026-12-22):** gateway 18 passed; records-service 5 passed, 1 ignored; feedback-service 1 passed, 3 ignored; partner-mock 5 passed. Ignored тести потребують робочої бази і не запускались.
+
+**Ролі БД:** див. [ROLES.md](ROLES.md) §8 (9 перевірок, усі з очікуваним результатом).
+
+## 13. Трасування: Langfuse self-hosted (E5.1, 2026-12-22)
+
+**Замість LangSmith.** Трасування відправляється в Langfuse, що працює на цій машині (`langfuse-web`, `127.0.0.1:3000`). Дані не виходять назовні: телеметрія Langfuse вимкнена (`TELEMETRY_ENABLED=false`). Рішення: [QUESTIONS.md](QUESTIONS.md) Q-14.
+
+**Як користуватися.**
+- UI: `http://localhost:3000`. Вхід: email `LANGFUSE_INIT_USER_EMAIL`, пароль `LANGFUSE_INIT_USER_PASSWORD` з `.env` (локальний обліковий запис).
+- Проєкт `FP Travel MAS` створюється автоматично (`LANGFUSE_INIT_*`). Ключі для сервісів: `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` з `.env`.
+- Перемикач: `OBSERVABILITY=langfuse` (за замовчуванням у `compose.yaml`) або `none` (трасування вимкнено, без мережевих викликів).
+- Запуск: `kiri compose -p fp-travel up -d --no-build langfuse-web langfuse-worker`, далі `orchestrator`, `crew-agents`.
+
+**Маскування.** Перед експортом вміст спанів проходить `mask_pii` (hook `mask_otel_spans` SDK Langfuse): email, телефон, картка, IBAN, РНОКПП, паспорт. Ідентифікатори (`session`, `thread`, `request`, `booking`, `feedback`) не маскуються, бо 10-значний `session_id` хибно позначається як РНОКПП (Q-31).
+
+**Статус перевірки (2026-12-22).**
+
+| Перевірка | Результат |
+|---|---|
+| Тести: корінь 124 passed (з них 3 нові на маскування), crew-agents 18 passed | ✅ |
+| `compose.yaml` валідний; 6 сервісів Langfuse і 5 томів | ✅ |
+| Langfuse web, worker, postgres, clickhouse, minio: healthy або running | ✅ (до 13:54) |
+| API-ключі приймаються: `GET /api/public/projects` → 200, проєкт `FP Travel MAS` | ✅ |
+| Сквозна трасса агента в Langfuse (запит через gateway, 11 спанів: LangGraph, supervisor, ChatOpenAI, `get_weather`, respond) | ✅ 2026-12-22 |
+| Маскування в експорті: email і телефон замінено на `[EMAIL_REDACTED]` і `[PHONE_REDACTED]`, сирих значень немає (поля `input`) | ✅ 2026-12-22 |
+| Скріншот для E5.1 | ❌ не зроблено |
+
+**Інцидент (знято 2026-12-22 перезапуском движка Kiri за вашим рішенням):** VM Kiri стала read-only. Вільне місце на хості впало до 2,2 ГіБ (диск 86%). Після цього файлова система VM Kiri перейшла в режим читання. Наслідки: Redis, Postgres і ClickHouse Langfuse не пишуть (`MISCONF`, `Read-only file system`), перевірка ключів і приймання трас ламаються; `crew-agents` не запускається (exit 128); збірка образів у Kiri падає (`/tmp/kiri-build`). `kiri storage reclaim` повернув на хост частину місця (тепер 5,1 ГіБ вільно), але не відновив запис. Потрібен перезапуск движка Kiri. Після нього перевірити цілісність `records-db` (`pg_isready`, підрахунок рядків), бо запис у VM був зупинений.
+
+**Ризик для планування.** Коли хост заповнений, Kiri не може збирати і запускати контейнери, а працюючі сервіси можуть перейти в режим читання. Джерело: кеші на хості (`~/Library/Caches` ~41 ГБ, `~/.cache/uv` ~13 ГБ, `~/.m2` ~9,5 ГБ, `~/.cargo` ~8 ГБ). Очищення кешів — рішення власника машини; проєкт їх не чистить.

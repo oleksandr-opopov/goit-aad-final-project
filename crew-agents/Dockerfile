@@ -7,10 +7,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN useradd --create-home --uid 10001 app
 WORKDIR /srv
 
-COPY requirements.txt ./
+COPY crew-agents/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py crew_researcher.py crew_quality.py opencode_llm.py ./
+COPY crew-agents/app.py crew-agents/crew_researcher.py crew-agents/crew_quality.py crew-agents/opencode_llm.py ./
+COPY observability.py guardrails.py ./
 
 USER app
 EXPOSE 8300

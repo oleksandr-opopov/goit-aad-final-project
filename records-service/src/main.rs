@@ -10,6 +10,10 @@ fn env(key: &str, default: &str) -> String {
 
 #[tokio::main]
 async fn main() {
+    // healthcheck контейнера без curl (Q-25): `records-service --healthcheck` перевіряє /healthz на BIND
+    if std::env::args().any(|a| a == "--healthcheck") {
+        std::process::exit(fp_shared::health::healthcheck_exit_code("0.0.0.0:8500"));
+    }
     tracing_subscriber::fmt().json()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();

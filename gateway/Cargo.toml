@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+uuid = { version = "1.29.3", features = ["v4"] }
 axum = { version = "0.8", features = ["macros"] }
 fancy-regex = "0.22.0"
 reqwest = { version = "0.13.5", features = ["json"] }

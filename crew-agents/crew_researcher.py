@@ -14,7 +14,7 @@ from typing import Any
 
 from crewai import Agent, Crew, Process, Task
 from crewai.tools import BaseTool
-from langsmith import traceable
+from observability import trace
 from pydantic import Field
 
 NO_DATA = "НЕМАЄ_ДАНИХ"
@@ -117,7 +117,7 @@ def build_crew(llm: Any, search_fn: SearchFn, query: str, query_en: str | None =
     return crew, tool
 
 
-@traceable(name="researcher_crew", run_type="chain")  # AD-11, RSK-16
+@trace("researcher_crew", "chain")  # AD-11, RSK-16
 def researcher_crew(query: str, llm: Any, search_fn: SearchFn) -> dict[str, Any]:
     query_en = to_english_query(query, llm)
     crew, tool = build_crew(llm, search_fn, query, query_en)

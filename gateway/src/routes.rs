@@ -62,6 +62,7 @@ struct DecisionIn {
 
 pub fn router(state: AppState) -> Router {
     let v1 = Router::new()
+        .route("/v1/sessions", post(create_session))
         .route("/v1/sessions/{id}/messages", post(post_message))
         .route("/v1/sessions/{id}", get(get_session))
         .route("/v1/sessions/{id}/approval", get(get_approval).post(post_approval))
@@ -87,6 +88,15 @@ async fn require_api_key(State(st): State<AppState>, req: Request, next: Next) -
         return api_err(StatusCode::UNAUTHORIZED, "unauthorized", "немає або невірний X-API-Key");
     }
     next.run(req).await
+}
+
+/// Q-31/Q-28: сервер видає сесії з префіксом `ses_` і 32 hex-символами. Цифри клієнта не можуть бути схожими на РНОКПП.
+fn new_session_id() -> String {
+    format!("ses_{}", uuid::Uuid::new_v4().simple())
+}
+
+async fn create_session() -> Response {
+    (StatusCode::CREATED, Json(json!({"session_id": new_session_id()}))).into_response()
 }
 
 fn valid_session_id(id: &str) -> bool {
@@ -242,3 +252,17 @@ async fn post_feedback(State(st): State<AppState>, Json(input): Json<FeedbackIn>
         _ => api_err(StatusCode::SERVICE_UNAVAILABLE, "feedback_unavailable", "сервіс відгуків недоступний"),
     }
 }
+
+#[cfg(test)]
+mod session_id_tests {
+    use super::*;
+
+    #[test]
+    fn new_session_ids_have_prefix_and_pass_validation() {
+        let id = new_session_id();
+        assert!(id.starts_with("ses_") && id.len() == 36, "{id}");
+        assert!(valid_session_id(&id));
+        assert_ne!(id, new_session_id());
+    }
+}
+

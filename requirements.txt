@@ -13,6 +13,10 @@ psycopg[binary]==3.3.10
 aiosqlite==0.22.1
 python-dotenv==1.1.1
 langsmith==0.18.2
+langfuse==5.3.0
+openinference-instrumentation-langchain==0.1.94
+opentelemetry-instrumentation-httpx==0.67b2
+opentelemetry-instrumentation-asgi==0.67b2
 fastapi==0.136.1
 uvicorn==0.38.0
 nats-py==2.17.0

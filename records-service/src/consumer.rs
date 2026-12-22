@@ -120,13 +120,16 @@ pub async fn apply(pool: &PgPool, subject: &str, env: &Envelope) -> ApplyResult 
                 .await?;
         }
         "verification.step.completed" => {
+            // NFR-05: тіло відповіді партнера може містити персональні дані; маскуємо значення до запису
+            let mut details = d.get("details").cloned().unwrap_or(serde_json::json!({}));
+            fp_shared::pii::mask_json(&mut details);
             sqlx::query("INSERT INTO verification_events (booking_id, step, provider_event_id, status, details) \
                          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (booking_id, step, provider_event_id) DO NOTHING")
                 .bind(str_field(d, "booking_id")?)
                 .bind(str_field(d, "step")?)
                 .bind(str_field(d, "provider_event_id")?)
                 .bind(str_field(d, "status")?)
-                .bind(d.get("details").cloned().unwrap_or(serde_json::json!({})))
+                .bind(details)
                 .execute(&mut *tx)
                 .await?;
         }

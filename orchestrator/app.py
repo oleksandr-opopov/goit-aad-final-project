@@ -20,7 +20,8 @@ from typing import Any, Awaitable, Callable, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from langchain_openai import ChatOpenAI
-from checkpointing import open_checkpointer
+from checkpointing import choose_state_target, open_checkpointer
+from trajectory_store import open_store
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 import httpx
@@ -28,7 +29,7 @@ import httpx
 from gateway_pipeline import agents_used, thread_events, tools_called
 from guardrails import mask_value
 from mas_langgraph import LLMBrain, build_graph, run_query
-from observability import configure as configure_observability
+from observability import configure as configure_observability, instrument_fastapi
 from tls import ca_verify
 from trajectory_logger import TrajectoryLogger
 
@@ -91,7 +92,9 @@ def create_app(*, token: str, state_db: str, artifacts_dir: str, build_graph_fn:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        log = TrajectoryLogger(artifacts / "trajectory.json")
+        store = open_store(state_db)  # Q-20: події пишуться в PostgreSQL поряд із JSON
+        log = TrajectoryLogger(artifacts / "trajectory.json", store=store,
+                               model=os.getenv("OPENCODE_GO_MODEL", "claude-haiku-5-5"))
         async with open_checkpointer(state_db) as saver:
             app.state.graph = await build_graph_fn(saver, log)
             app.state.log = log
@@ -100,6 +103,7 @@ def create_app(*, token: str, state_db: str, artifacts_dir: str, build_graph_fn:
         log.save()
 
     app = FastAPI(title="orchestrator", lifespan=lifespan)
+    instrument_fastapi(app)  # OBSERVABILITY=langfuse: серверні спани і traceparent від gateway/eval-runner
 
     def require_token(authorization: str | None = Header(default=None)) -> None:
         if not authorization or not hmac.compare_digest(authorization, f"Bearer {token}"):
@@ -208,7 +212,7 @@ async def production_graph(saver: Any, log: TrajectoryLogger) -> Any:
     hooks = None
     if partner:
         hooks = BookingIntegrations(os.getenv("NATS_URL", "nats://nats:4222"), partner, token,
-                                    outbox=EventOutbox(os.getenv("OUTBOX_DB") or os.getenv("ORCH_DB_URL") or "/data/state/outbox.db"))
+                                    outbox=EventOutbox(os.getenv("OUTBOX_DB") or os.getenv("ORCH_STATE_TARGET") or "/data/state/outbox.db"))
         hooks.start()
     return build_graph(LLMBrain(make_llm(), tools), tools, checkpointer=saver, log=log, research_fn=research,
                        booking_hooks=hooks)
@@ -217,10 +221,12 @@ async def production_graph(saver: Any, log: TrajectoryLogger) -> Any:
 def create_app_from_env() -> FastAPI:
     configure_observability()
     token = os.getenv("SERVICE_TOKEN", "")
+    # ORCH_DB_URL — основне сховище (PostgreSQL, схема orchestrator); STATE_DB — запасний файл SQLite (Q-19)
+    state_target = choose_state_target(os.getenv("ORCH_DB_URL"), os.getenv("STATE_DB", "/data/state/agent_state.db"))
+    os.environ["ORCH_STATE_TARGET"] = state_target  # outbox бере той самий бекенд, що й checkpointer
     return create_app(
         token=token,
-        # ORCH_DB_URL — основне сховище (PostgreSQL, схема orchestrator); STATE_DB — запасний файл SQLite
-        state_db=os.getenv("ORCH_DB_URL") or os.getenv("STATE_DB", "/data/state/agent_state.db"),
+        state_db=state_target,
         artifacts_dir=os.getenv("ARTIFACTS_DIR", "/data/artifacts"),
         build_graph_fn=production_graph,
         timeout_sec=float(os.getenv("TIMEOUT_SEC", "120")),

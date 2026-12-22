@@ -6,6 +6,10 @@ use tokio::signal::unix::{SignalKind, signal};
 
 #[tokio::main]
 async fn main() {
+    // healthcheck контейнера без curl (Q-25): `partner-mock --healthcheck` перевіряє /healthz на BIND
+    if std::env::args().any(|a| a == "--healthcheck") {
+        std::process::exit(fp_shared::health::healthcheck_exit_code("0.0.0.0:8400"));
+    }
     tracing_subscriber::fmt().json().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| "info".into())).init();
     let token = std::env::var("SERVICE_TOKEN").unwrap_or_default();

@@ -2,30 +2,40 @@
 """
 
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Any
 
 from guardrails import mask_value
 
+log = logging.getLogger("orchestrator.trajectory")
+
 
 class TrajectoryLogger:
-    """Збирає події кроків і зберігає їх у JSON-файл (один файл на MAS)."""
+    """Збирає події кроків і зберігає їх у JSON-файл (один файл на MAS). Q-20: подвійно пише в PostgreSQL, якщо є store."""
 
-    def __init__(self, path: str | Path = "artifacts/trajectory.json") -> None:
+    def __init__(self, path: str | Path = "artifacts/trajectory.json", store: Any = None, model: str = "") -> None:
         self.path = Path(path)
         self.events: list[dict[str, Any]] = []
+        self.store = store  # PostgresTrajectoryStore або None
+        self.model = model  # назва моделі LLM; дозволяє рахувати події окремо для кожної моделі
 
     def record(self, agent_name: str, thread_id: str, event: str, **data: Any) -> None:
-        self.events.append(
-            {
-                "ts": time.time(),
-                "agent_name": agent_name,
-                "thread_id": thread_id,
-                "event": event,
-                **mask_value(data),
-            }
-        )
+        row = {
+            "ts": time.time(),
+            "agent_name": agent_name,
+            "thread_id": thread_id,
+            "event": event,
+            "model": self.model,
+            **mask_value(data),
+        }
+        self.events.append(row)
+        if self.store is not None:
+            try:
+                self.store.write(row)
+            except Exception as exc:  # запис у БД не має зупиняти граф
+                log.warning("запис траєкторії в PostgreSQL не вдався: %s", type(exc).__name__)
 
     def save(self) -> Path:
         self.path.parent.mkdir(parents=True, exist_ok=True)

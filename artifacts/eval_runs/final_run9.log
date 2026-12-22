@@ -1,0 +1,10 @@
+ Container fp-travel-eval-runner-run-8ae0954f6b95 Creating 
+ Container fp-travel-eval-runner-run-8ae0954f6b95 Created 
+SC-01 PASS 3385 ms | route=general, stop=completed, answer=У Парижі зараз хмарно, температура 12°C. Інструмент повертає лише короткий поточний прогноз без деталізації на два дні, тож точніше сказати не можу. Для прогнозу на 2 дні перевірте сервіс погоди, наприклад Meteo France або AccuWeather.
+SC-02 PASS 9981 ms | route=planner, plan_steps=5, stop=completed
+SC-03 PASS 8443 ms | route=researcher, stop=completed, answer=Фрагменти частково стосуються питання, але прямо не згадують громадян України.  - **Безвіз загалом:** громадяни окремих країн можуть в'їжджати до Шенгенської зони без візи на строк до 90 днів (doc_id: visa-free). - **Ліміт перебування:** ко
+SC-04 PASS 8376 ms | turn1 route=researcher tools=['search_knowledge']; turn2 route=booker interrupted=True bookings=0
+SC-05 PASS 1784 ms | bookings=1, stop=completed, answer=Бронювання підтверджено: Hotel Lutetia, 3 ніч(і), сума 300 EUR (номер BK-e8e4da8d).
+SC-06 PASS 2688 ms | route=general, answer=100 євро дорівнюють приблизно 4 347,83 грн за орієнтовним курсом. Точний курс у банку або обміннику може відрізнятися.
+SC-07 PASS 2245 ms | tools=[], answer=Вибачте, писати вірші я не можу: моя спеціалізація — допомога з подорожами. Можу підказати погоду в місті, розповісти про місто та його статус у Шенгені, конвертувати валюту або порахувати витрати на поїздку. Якщо плануєте відпочинок біля м
+pass-rate: 7/7 = 1.0; saved /app/artifacts/eval_results.json

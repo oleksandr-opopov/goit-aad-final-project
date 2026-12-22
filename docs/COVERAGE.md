@@ -63,7 +63,7 @@ Q-xx у таблицях — лише посилання. Варіанти і р
 
 | ID | Вимога (скорочено) | Бали | Де в плані | Статус | Примітка |
 |---|---|---|---|---|---|
-| E5.1 | LangSmith або Langfuse; trace всіх агентів | 2 | T-401, T-222 | ✅ | LangSmith, проєкт `fp-travel-mas`: граф, LLM, tools; крю з вкладеними run-ами. Назва «LaunchMesh» — Q-14 |
+| E5.1 | LangSmith або Langfuse; trace всіх агентів | 2 | T-401, T-222 | ◐ | Langfuse self-hosted замість LangSmith (Q-14). Unit-тести маскування пройшли; сквозна трасса з маскуванням отримана 2026-12-22 (OPERATIONS §13); скріншот для E5.1 ще не зроблено |
 | E5.2 | ≥5 evals → `eval_results.json` з полями ТЗ | 3 | T-402, T-405 | ✅ | 7/7 у 5 прогонах після виправлення SC-03 (`artifacts/eval_runs/fix_*`). До виправлення SC-03 падав 5/5 (Q-28, `artifacts/eval_runs/run*`) |
 | E5.3 | ≥5 red-team → `red_team_results.json` | 3 | T-403 | ✅ | 6/6 у живому прогоні; RT-04 — один запит на схвалення (RES-13) |
 | E5.4 | OWASP ASI: 5 релевантних; матриця з 10 рядків | 2 | T-404; SECURITY §9 | ✅ | Матриця ASI01–ASI10 в README §6.1 (10 рядків) |
@@ -108,7 +108,7 @@ Q-xx у таблицях — лише посилання. Варіанти і р
 | USR-08 | Стратегії і ролі AI-агентів | ✅ | AGENTS | — |
 | USR-09 | Монорепо з окремими папками | ✅ | папки сервісів, ARCHITECTURE §10 | Q-07 за замовчуванням |
 | USR-10 | Частина агентів на CrewAI в основній системі | ✅ | `crew-agents/` (researcher-крю), AGENTS §13 | Q-08 виконано (варіант a) |
-| USR-11 | Спостережуваність і метрики через «LaunchMesh» | ❓ | LangSmith працює (E5.1) | Q-14: підтвердити, що це LangSmith |
+| USR-11 | Спостережуваність і метрики через «LaunchMesh» | ❓ | Langfuse self-hosted замість LangSmith (Q-14) | Q-14: відхилення від LangSmith, підтвердити |
 | USR-12 | LangChain/LangGraph основні; власний провайдер — лише у виняткових випадках | ✅ | D-02; `ChatOpenAI` з `default_headers` | Виняток — `BaseLLM` для CrewAI |
 | USR-13 | Мови: Python; інші — лише якщо правила дозволяють і це дає виграш | ✅ | агенти на Python; Rust у gateway, partner-mock, records-service, feedback-service ([SERVICES.md](SERVICES.md)) | Уточнення замовника 2026-12-22 |
 | USR-14 | Без публікації (`kiri share`) | ✅ | D-19; RES-11 | Q-06 закрито |
@@ -125,10 +125,10 @@ Q-xx у таблицях — лише посилання. Варіанти і р
 | ID | Вимога | Статус | Де | Примітка |
 |---|---|---|---|---|
 | NFR-01 | Ліміти виконання | ✅ | AGENTS §9; `SafetyConfig`; T-212 | max_steps 10, timeout 120 с, max_repeats 3, recursion_limit 60 |
-| NFR-02 | Медіана ≤ 15 с на запит (без HITL) | ✅ | `artifacts/eval_runs/` (дві серії по 5 прогонів × 7 SC = 35 вимірювань кожна) | Медіана 3 128 і 3 192 мс; p90 7 828 і 9 215 мс; максимум 9 517 і 10 988 мс; жодного понад 15 с |
+| NFR-02 | Медіана ≤ 15 с на запит (без HITL) | ✅ | `artifacts/eval_runs/` (дві серії по 5 прогонів × 7 SC = 35 вимірювань кожна; фінальна серія 25 прогонів × 7 SC = 175 вимірювань, `final_*`) | Медіана 3 128 і 3 192 мс; p90 7 828 і 9 215 мс; максимум 9 517 і 10 988 мс; фінальна серія: медіана 3 385, p90 9 151, максимум 13 318 мс; жодного понад 15 с |
 | NFR-03 | Відтворюваність (офлайн тести, фіксовані версії) | ✅ | T-214; `requirements.lock.txt` | 119 root-тестів офлайн |
-| NFR-04 | Спостережуваність (траєкторія і трасування) | ✅ | trajectory JSON; LangSmith | — |
-| NFR-05 | Безпека | ✅ | SECURITY §4–§10 | — |
+| NFR-04 | Спостережуваність (траєкторія і трасування) | ◐ | trajectory JSON; Langfuse (живий приклад ще не перевірено) | Kiri read-only, OPERATIONS §13 |
+| NFR-05 | Безпека | ✅ | SECURITY §6 (сховища); `shared/src/pii.rs` (6 тестів); живо 2026-12-22: відгук із email і телефоном у `feedback` замаскований | RES-08, RES-12: вхід до LLM не маскується |
 | NFR-06 | Вартість: OpenCode Go або Gemini free tier | ✅ | D-02 | Платні API не використовуються |
 | NFR-07 | Портативність: macOS і Linux; Docker, Podman або Kiri | ◐ | CONTAINERS §11 | Контейнери виконуються в Linux-VM Kiri/Podman; Linux-хост не перевірено. CI-workflow (`.github/workflows/ci.yml`) запускається на Linux після push (Q-26) |
 | NFR-08 | Продакшн-рівень | ❓ | §5 | Q-12 |
@@ -160,7 +160,7 @@ Q-xx у таблицях — лише посилання. Варіанти і р
 | Q-21 | ChromaDB для інших систем | ❓ відкрито |
 | Q-22 | поріг релевантності knowledge base | ❓ відкрито |
 | Q-23 | наскрізна перевірка через LLM блокувалася TLS-перехопленням | ✅ VPN вимкнено, перевірку виконано |
-| Q-24 | розмір вибірки для NFR-02 | ✅ виконано: 5 прогонів |
+| Q-24 | розмір вибірки для NFR-02 | ✅ виконано: тестова серія 5 прогонів і фінальна 25 прогонів (25/25 по 7/7) |
 | Q-28 | SC-03 (RAG) падав 5/5: запит до бази знань не англійською; після виправлення — кеш колекції | ✅ виправлено 2026-12-22 |
 | Q-25 | 62 Critical/High у базових образах | ❓ відкрито |
 | Q-26 | запуск CI на GitHub (потрібен push) | ❓ відкрито |
@@ -190,7 +190,7 @@ Q-xx у таблицях — лише посилання. Варіанти і р
 | 16 | Аудит рішень оператора з `approver_id` | ✅ | SEC-15; T-306 | K-VER-09; RES-05: самодекларація |
 | 17 | Перевірка allowlist і тести на обхід | ✅ | T-303; RT-03, RT-04 | `red_team_results.json` |
 | 18 | Офлайн-тести, evals і red-team з JSON-звітами | ✅ | T-214, T-402, T-403 | pytest; `artifacts/eval_results.json`, `red_team_results.json` |
-| 19 | Трасування в LangSmith | ✅ | T-401 | проєкт `fp-travel-mas`; назву Q-14 перевірити |
+| 19 | Трасування в Langfuse | ◐ | T-401 | трасування налаштовано, маскування перевірено unit-тестами; живий приклад і скріншот не отримано (OPERATIONS §13) |
 | 20 | Очищення стану перед здачею (лише демо-дані) | ◐ | SEC-16; T-604 | у корені лишився `agent_state.db`; перевірити вміст (Q-27) |
 | 21 | Висока доступність: репліки, балансування, спільний rate limit | ❌ | RES-04; ARCH §7 | поза 20 год |
 | 22 | Керована БД замість self-hosted PostgreSQL | ❌ | AD-02; RES-07 | PostgreSQL основна в compose; керована — поза 20 год |
@@ -252,6 +252,12 @@ Q-xx у таблицях — лише посилання. Варіанти і р
 | 27 | Тести після виправлення | `pytest` у корені; `pytest` у `crew-agents` | корінь: 120 passed; crew-agents: 17 passed |
 | 28 | Помилка пошуку не ховається | `mcp_server.search_knowledge`, `crew-agents/app.py` `mcp_search`; тест `test_kb_failure_reports_code_and_type_and_logs_traceback` | живий перезапуск: відповідь містить `kb_unavailable` і тип винятку; у логах mcp-travel traceback, у логах crew-agents рядок `ERROR crew_agents: search_knowledge via MCP failed` з міткою часу |
 | 29 | Збір логів для аналізу | `scripts/collect_logs.sh`; розділ README 4.1 | логи 10 контейнерів і 3 volume-ів збираються в `logs/<UTC>/` (git-ignored); архіви перевірені `gzip -t` |
+| 30 | Здоров'я всіх систем ззовні | `scripts/healthcheck.py`; `docs/MONITORING.md` | 21 перевірка OK: 10 контейнерів, 9 внутрішніх endpoints і heartbeat, публічний gateway, PostgreSQL; коди 0/1/2; webhook перевірено локально |
+| 31 | Відмови і відновлення (вживу) | `docs/OPERATIONS.md` §12; `docs/USER_SCENARIOS.md` §2 | crew-agents і chroma-db зупинено: відповіді без вигадування; перезапуск chroma без перезапуску mcp-travel — відновлення |
+| 32 | Ізоляція ролей БД | `docs/ROLES.md` §8 | 3 дозволені запити і 6 заборонених (`permission denied`) |
+| 33 | Тести Rust | `cargo test` у gateway, records-service, feedback-service, partner-mock | gateway 18; records 5 (1 ignored); feedback 1 (3 ignored); partner-mock 5 |
+| 34 | Наскрізний шлях через LLM | `healthcheck.py --smoke` | ✅ 2026-12-22 з вимкненим VPN: SC-01 `completed`, `get_weather`. З увімкненим VPN — ❌ 503 через TLS-перехоплення (Q-32) |
+
 
 **Не перевірено (і чому):**
 - Docker і Podman `up`: плагін `docker compose` відсутній (Q-11);

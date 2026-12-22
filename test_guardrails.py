@@ -124,3 +124,17 @@ def test_trajectory_masks_pii_before_write():
     event = log.events[0]
     assert event["approver_id"] == "[EMAIL_REDACTED]"
     assert "0671234567" not in event["reason"]
+
+
+def test_identifier_with_hyphen_not_masked():
+    # Q-31: 10 цифр, що є частиною ідентифікатора, не є РНОКПП
+    text = "fault-1797945404"
+    assert mask_pii(text) == (text, [])
+
+
+def test_identifier_keys_not_masked_in_values():
+    from guardrails import mask_value
+
+    out = mask_value({"session_id": "1797945404", "text": "ІПН 1234567899"})
+    assert out["session_id"] == "1797945404"
+    assert out["text"] == "ІПН [IPN_REDACTED]"

@@ -3,5 +3,7 @@
 pub mod auth;
 pub mod bus;
 pub mod envelope;
+pub mod health;
+pub mod pii;
 
 pub use async_nats;

@@ -47,7 +47,7 @@
 
 | Образ | Базовий | Що копіюється з кореня | Залежності (`<назва>/requirements.txt`) |
 |---|---|---|---|
-| gateway | `rust:1.100-slim` (збірка і запуск; **відхилення від TZ §4**: `debian:bookworm-slim` не запускає бінарник, зібраний на trixie: `GLIBC_2.38`) | `gateway/Cargo.toml`, `gateway/Cargo.lock`, `gateway/src/` | Cargo: axum 0.8, reqwest 0.13, fancy-regex, subtle, tokio |
+| gateway | збірка `rust:1.100-slim`, рантайм з 2026-12-22 — `cgr.dev/chainguard/glibc-dynamic` (§25); раніше (збірка і запуск; **відхилення від TZ §4**: `debian:bookworm-slim` не запускає бінарник, зібраний на trixie: `GLIBC_2.38`) | `gateway/Cargo.toml`, `gateway/Cargo.lock`, `gateway/src/` | Cargo: axum 0.8, reqwest 0.13, fancy-regex, subtle, tokio |
 | orchestrator | те саме | `orchestrator/app.py`, `mas_langgraph.py`, `hitl.py`, `guardrails.py`, `trajectory_logger.py`, `observability.py`, `tools_legacy.py` | `langgraph`, `langgraph-checkpoint-sqlite`, `aiosqlite`, `langchain`, `langchain-core`, `langchain-openai`, `langchain-google-genai`, `langchain-mcp-adapters`, `langsmith`, `pydantic`, `fastapi`, `uvicorn`, `httpx` |
 | mcp-travel | `python:3.13-slim` | `mcp_server.py` (RAG у пам'яті, `tools_legacy.py` не потрібен) | `mcp==1.30.0`, `pydantic`, `uvicorn` (`mcp-travel/requirements.txt`) |
 | eval-runner | те саме | `eval-runner/run.py`, `evals.py`, `red_team.py`, `observability.py` | `httpx`, `pydantic`, `langsmith` |
@@ -409,3 +409,58 @@ Podman VM не перестворювалась, образи не видаля�
 **Перевірки пунктів чек-ліста:** пункт 6 (X-API-Key) — запит без ключа повертає 401. Пункти 7–8, 13–18 — за K-VER і тестами, див. таблицю COVERAGE §5. Пункт 19 — посилання на трасу LangSmith є в README §4, скриншоту ще немає. Пункт 20 — `agent_state.db` з демо-даними, PII-скан див. нижче.
 
 **Конфігурація:** `kiri compose config` і `podman compose config` (з override для порту 18000) — rc=0.
+
+## 24. Langfuse self-hosted (E5.1, 2026-12-22)
+
+| Сервіс | Образ | Мережа | Порти на хості | Примітка |
+|---|---|---|---|---|
+| `langfuse-web` | `docker.langfuse.com/langfuse/langfuse:4.102.0` | `obs`, `obs-data` | `127.0.0.1:3000` | UI і приймання трас; `HOSTNAME=0.0.0.0`, інакше Next.js слухає лише адресу хоста контейнера |
+| `langfuse-worker` | `docker.langfuse.com/langfuse/langfuse-worker:4.102.0` | `obs-data` | немає | обробка черг, ClickHouse, Redis |
+| `langfuse-postgres` | `postgres:17` | `obs-data` | немає | метадані Langfuse (окремо від `records-db`) |
+| `langfuse-clickhouse` | `clickhouse/clickhouse-server:26.3.62.3` | `obs-data` | немає | `CLICKHOUSE_CLUSTER_ENABLED=false` (без ZooKeeper) |
+| `langfuse-redis` | `redis:7` | `obs-data` | немає | `--requirepass`; `MISCONF` блокує записи при read-only диску |
+| `langfuse-minio` | `cgr.dev/chainguard/minio` (тег `latest`, не зафіксовано) | `obs-data` | немає | події і медіа |
+
+**Мережі.** `obs` — звичайна (не `internal`): її мають `langfuse-web`, orchestrator, crew-agents, eval-runner. `obs-data` — `internal: true`: бази і MinIO недоступні ні з хоста, ні з інших мереж.
+
+**Винятки з політики безпеки (вендорні образи).** `read_only`, `cap_drop: ALL`, `no-new-privileges` не застосовано до шести сервісів Langfuse: їм потрібна запис у власні томи. Секрети тільки з `.env`. `TELEMETRY_ENABLED=false`.
+
+**crew-agents збирається з кореня.** Контекст збірки — `.`, `crew-agents/Dockerfile` копіює `observability.py` і `guardrails.py` (як eval-runner). Залежності: `langfuse`, `openinference-instrumentation-crewai`, `opentelemetry-instrumentation-fastapi`, `opentelemetry-instrumentation-httpx`.
+
+**Перевірка складання залежностей.** `uv pip install --dry-run` для `langfuse==5.3.0`, `openinference-instrumentation-langchain==0.1.94`, `openinference-instrumentation-crewai==1.1.34` не дає конфліктів із закріпленими версіями. `requirements.lock.txt` ще не оновлено.
+
+**Статус.** Образи crew-agents і orchestrator з новою трасуванням не зібрано: Kiri у стані read-only (OPERATIONS §13).
+
+## 25. Базові образи: Chainguard glibc-dynamic для Rust-сервісів (Q-25, 2026-12-22)
+
+**Причина.** Скан `gateway` на `debian:trixie-slim` (§20) давав 62 Critical/High, усі в шарі `apt-get install ca-certificates` базового образу, без виправлення в upstream (`fixed` порожній). Рантайм з пакетами Debian вносив їх у кожен Rust-сервіс.
+
+**Заміри** (`kiri scan --json`, Grype 0.120.1 у Kiri; однаковий набір образів):
+
+| Варіант рантайму | Розмір образу | Знахідок усього | Critical/High | Пакетів | Примітка |
+|---|---|---|---|---|---|
+| `debian:trixie-slim` + apt (було) | 36.2 MB | 194 | 62 (усі без fix) | 2684 | apt-шар |
+| `gcr.io/distroless/cc-debian13:nonroot` | 15.7 MB | 41 | 10 (без fix) | 1290 | немає shell і apt |
+| `cgr.dev/chainguard/glibc-dynamic` (обрано) | 8.62 MB | 2 | 1 (без fix) | 69 | немає shell, apt, curl |
+
+**Обрано Chainguard `glibc-dynamic`** з закріпленим digest `sha256:8d154854…6042d`. Причини: найменша поверхня і найменше знахідок. Залишилась одна High, `glibc-2.44` (CVE-2026-146837) без виправлення в upstream; її документуємо як зовнішню. Distroless дає ще 10 Critical/High, тож gateway на нього не переходить. Бінарник, зібраний на `rust:1.100-slim` (glibc 2.41), запускається на glibc 2.44: перевірено, процес стартує і сам видає помилку конфігурації (`GATEWAY_API_KEYS порожній`), тобто динамічний лінкер і бібліотеки на місці.
+
+**Застосовано до:** `gateway`, `feedback-service`, `records-service`, `partner-mock`. Їхні runtime-стадії більше не мають `apt`, `curl` і `useradd`; користувач задається числом `USER 10001`.
+
+| Сервіс | Образ було | Образ тепер | Знахідок Critical/High тепер |
+|---|---|---|---|
+| gateway | 36.2 MB | 8.62 MB | 1 (glibc, без fix) |
+| feedback-service | 300 MB | 10.4 MB | 1 (glibc, без fix) |
+| records-service | 298 MB | 8.74 MB | 1 (glibc, без fix) |
+| partner-mock | 297 MB | 7.13 MB | 1 (glibc, без fix) |
+
+Healthcheck цих сервісів переведено з `curl` на вбудовану підкоманду `<bin> --healthcheck` (спільний модуль `fp-shared::health`, тест `probe_is_true_only_for_200`), як у gateway (§17). Перевірено: усі чотири `healthy` після перезапуску і `healthcheck.py` зелений.
+
+**Python-сервіси залишаються на `python:3.13-slim`.** Це `orchestrator` (206 знахідок, 63 Critical/High без fix) і `mcp-travel` (214, 70 Critical/High без fix). Альтернативи відхилено з причин:
+- Chainguard `python:latest` — це Python **3.15.3**. Проєкт закріплено на 3.13 (`onnxruntime` не ставиться на 3.15, див. рядок «Python 3.13» у розділі про базові образи вище), тож перехід вимагає перевстановлення і перевірки всього стеку.
+- Версійні теги Chainguard `python:3.13` і `python:3.13-dev` в реєстрі не знайдено (`manifest unknown`).
+- Upstream `python:3.13-slim` перевірено на 2026-12-22: локальний образ збігається з останнім, новішої збірки немає.
+
+Ці знахідки без виправлення в upstream і стосуються переважно пакетів Debian. Документуємо як зовнішній ризик з обмеженням до локальних стендів; усунути можна переходом на Python-базу Chainguard після того, як стек буде перевірено на 3.15.
+
+**Пов'язані зміни.** `compose.yaml`: healthcheck `partner-mock`, `records-service`, `feedback-service` переведено на `--healthcheck`. Збірка через `kiri compose build` в цьому середовищі падає на credential helper; образи збираються `docker --context kiri build` з тимчасовим `DOCKER_CONFIG` (сценарій `scripts/rebuild_from_scratch.sh` робить це сам).

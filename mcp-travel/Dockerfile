@@ -16,7 +16,7 @@ WORKDIR /app
 COPY mcp-travel/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY mcp_server.py knowledge_base.py ./
+COPY mcp_server.py knowledge_base.py observability.py guardrails.py ./
 
 USER 10001
 RUN python -c "from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2; ONNXMiniLM_L6_V2()(['warmup'])"

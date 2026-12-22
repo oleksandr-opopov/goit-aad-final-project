@@ -16,15 +16,13 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
-from langsmith import traceable
-from langsmith.run_helpers import tracing_context
-from langsmith.run_trees import RunTree
 from pydantic import BaseModel, Field
 
 from crew_quality import quality_crew
 from crew_researcher import researcher_crew
+from observability import configure as configure_observability, instrument_fastapi, trace
 
 TIMEOUT_SEC = float(os.getenv("TIMEOUT_SEC", "120"))
 
@@ -52,7 +50,7 @@ def make_llm() -> Any:
     )
 
 
-@traceable(name="search_knowledge", run_type="tool")  # крок крю: MCP-пошук (RSK-16)
+@trace("search_knowledge", "tool")  # крок крю: MCP-пошук (RSK-16)
 def mcp_search(query: str, top_k: int = 3) -> list[dict[str, Any]]:
     """Синхронний виклик MCP search_knowledge по streamable HTTP (MCP_TRAVEL_URL).
 
@@ -98,6 +96,8 @@ def _search() -> Any:
 
 
 app = FastAPI(title="crew-agents", version="0.1.0")
+configure_observability(instrument=("crewai", "httpx"))  # OBSERVABILITY=langfuse: спани CrewAI і HTTP
+instrument_fastapi(app)  # приймає traceparent від orchestrator, щоб крю був дочірнім спаном researcher
 
 
 class QualityIn(BaseModel):
@@ -111,23 +111,17 @@ async def healthz() -> dict[str, str]:
 
 
 
-def _parent_trace(request: Request) -> Any:
-    """Батьківський run із заголовків LangSmith (передає orchestrator); None, якщо їх немає."""
-    return RunTree.from_headers(dict(request.headers))
-
-
 @app.post("/internal/v1/crew/research")
-async def research(body: ResearchIn, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+async def research(body: ResearchIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
     expected = os.environ.get("SERVICE_TOKEN", "")
     token = authorization.removeprefix("Bearer ") if authorization and authorization.startswith("Bearer ") else ""
     if not expected or not hmac.compare_digest(token, expected):
         raise HTTPException(status_code=401, detail="unauthorized")
     try:
-        with tracing_context(parent=_parent_trace(request)):
-            result = await asyncio.wait_for(
-                asyncio.to_thread(researcher_crew, body.query, _llm(), _search()),
-                timeout=TIMEOUT_SEC,
-            )
+        result = await asyncio.wait_for(
+            asyncio.to_thread(researcher_crew, body.query, _llm(), _search()),
+            timeout=TIMEOUT_SEC,
+        )
     except asyncio.TimeoutError:
         return JSONResponse(status_code=503, content={"error": "crew_timeout"})
     except Exception:  # крю недоступне: researcher відповість без вигадування (ARCH-10)
@@ -136,15 +130,14 @@ async def research(body: ResearchIn, request: Request, authorization: str | None
 
 
 @app.post("/internal/v1/crew/quality")
-async def quality(body: QualityIn, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+async def quality(body: QualityIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
     """Оцінка відгуку крю analyst+arbiter (S4). Помилка крю — 503, без вигаданої оцінки."""
     expected = os.environ.get("SERVICE_TOKEN", "")
     token = authorization.removeprefix("Bearer ") if authorization and authorization.startswith("Bearer ") else ""
     if not expected or not hmac.compare_digest(token, expected):
         raise HTTPException(status_code=401, detail="unauthorized")
     try:
-        with tracing_context(parent=_parent_trace(request)):
-            verdict = await asyncio.wait_for(asyncio.to_thread(quality_crew, body.text, _llm()), timeout=TIMEOUT_SEC)
+        verdict = await asyncio.wait_for(asyncio.to_thread(quality_crew, body.text, _llm()), timeout=TIMEOUT_SEC)
     except asyncio.TimeoutError:
         return JSONResponse(status_code=503, content={"error": "crew_timeout"})
     except Exception:  # крю недоступне або вердикт не розібрано

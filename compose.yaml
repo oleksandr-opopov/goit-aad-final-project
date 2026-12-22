@@ -27,8 +27,12 @@ services:
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       PARTNER_MOCK_URL: http://partner-mock:8400
       CHROMA_URL: http://chroma-db:8000
+      OBSERVABILITY: ${OBSERVABILITY:-langfuse}
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
     expose: ["8200"]
-    networks: [internal]
+    networks: [internal, obs]
     depends_on:
       partner-mock: {condition: service_healthy}
       chroma-db: {condition: service_started}  # образ без curl/python: healthcheck немає; search повторює ініціалізацію
@@ -61,8 +65,8 @@ services:
   crew-agents:
     <<: *hardening
     build:
-      context: ./crew-agents
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: crew-agents/Dockerfile
     image: fp-crew-agents:dev
     user: "10001"
     environment:
@@ -70,16 +74,16 @@ services:
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
       OPENCODE_GO_MODEL: ${OPENCODE_GO_MODEL:-claude-haiku-5-5}
       OPENCODE_CA_BUNDLE: ${OPENCODE_CA_BUNDLE:-}
-      OBSERVABILITY: ${OBSERVABILITY:-none}
-      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
-      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
-      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-fp-travel-mas}
+      OBSERVABILITY: ${OBSERVABILITY:-langfuse}
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       MCP_TRAVEL_URL: http://mcp-travel:8200/mcp
       TIMEOUT_SEC: ${TIMEOUT_SEC:-120}
     # CrewAI пише стан у ~/.local/share (account_data_dir ігнорує XDG); корінь ФС read_only → tmpfs
     tmpfs: [/tmp, /home/app/.local]
     expose: ["8300"]
-    networks: [internal, egress]
+    networks: [internal, egress, obs]
     depends_on:
       mcp-travel: {condition: service_healthy}
     mem_limit: 512m
@@ -103,10 +107,10 @@ services:
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
       OPENCODE_GO_MODEL: ${OPENCODE_GO_MODEL:-claude-haiku-5-5}
       OPENCODE_CA_BUNDLE: ${OPENCODE_CA_BUNDLE:-}
-      OBSERVABILITY: ${OBSERVABILITY:-none}
-      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
-      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
-      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-fp-travel-mas}
+      OBSERVABILITY: ${OBSERVABILITY:-langfuse}
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       MCP_TRAVEL_URL: http://mcp-travel:8200/mcp
       CREW_AGENTS_URL: http://crew-agents:8300
       NATS_URL: nats://nats:4222
@@ -122,7 +126,7 @@ services:
       - agent-state:/data/state
       - artifacts:/data/artifacts
     expose: ["8100"]
-    networks: [internal, egress]
+    networks: [internal, egress, obs]
     depends_on:
       mcp-travel: {condition: service_healthy}
       crew-agents: {condition: service_healthy}
@@ -227,7 +231,7 @@ services:
       nats: {condition: service_healthy}
     mem_limit: 128m
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8400/healthz"]
+      test: ["CMD", "/usr/local/bin/partner-mock", "--healthcheck"]
       interval: 5s
       timeout: 4s
       retries: 12
@@ -256,7 +260,7 @@ services:
       nats: {condition: service_healthy}
     mem_limit: 128m
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8500/healthz"]
+      test: ["CMD", "/usr/local/bin/records-service", "--healthcheck"]
       interval: 5s
       timeout: 4s
       retries: 12
@@ -287,7 +291,7 @@ services:
       crew-agents: {condition: service_healthy}
     mem_limit: 128m
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8600/healthz"]
+      test: ["CMD", "/usr/local/bin/feedback-service", "--healthcheck"]
       interval: 5s
       timeout: 4s
       retries: 12
@@ -308,10 +312,10 @@ services:
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
       OPENCODE_GO_MODEL: ${OPENCODE_GO_MODEL:-claude-haiku-5-5}
       OPENCODE_CA_BUNDLE: ${OPENCODE_CA_BUNDLE:-}
-      OBSERVABILITY: ${OBSERVABILITY:-none}
-      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
-      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
-      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-fp-travel-mas}
+      OBSERVABILITY: ${OBSERVABILITY:-langfuse}
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       MCP_TRAVEL_URL: http://mcp-travel:8200/mcp
       CREW_AGENTS_URL: http://crew-agents:8300
       GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:-}
@@ -320,7 +324,7 @@ services:
       PARTNER_MOCK_URL: http://partner-mock:8400
     volumes:
       - eval-results:/app/artifacts
-    networks: [internal, egress]
+    networks: [internal, egress, obs]
     depends_on:
       mcp-travel: {condition: service_healthy}
       crew-agents: {condition: service_healthy}
@@ -329,6 +333,143 @@ services:
       partner-mock: {condition: service_healthy}
     mem_limit: 512m
 
+  # ---- Langfuse self-hosted (E5.1, SEC-14): трасування агентів; див. docs/OPERATIONS.md §13 ----
+  # Вендорні образи: read_only і cap_drop не застосовуються (виняток у CONTAINERS.md).
+  # Дані лишаються на цій машині (USR-14). Телеметрія Langfuse вимкнена (TELEMETRY_ENABLED=false).
+  langfuse-web:
+    image: docker.langfuse.com/langfuse/langfuse:${LANGFUSE_IMAGE_TAG:-4.102.0}
+    restart: unless-stopped
+    depends_on:
+      langfuse-postgres: {condition: service_healthy}
+      langfuse-clickhouse: {condition: service_healthy}
+      langfuse-redis: {condition: service_healthy}
+      langfuse-minio: {condition: service_healthy}
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [obs, obs-data]
+    environment: &langfuse-env
+      HOSTNAME: "0.0.0.0"  # Next.js слухає лише адресу хоста контейнера без цього; healthcheck іде на 127.0.0.1
+      NEXTAUTH_URL: http://localhost:3000
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?задайте LANGFUSE_NEXTAUTH_SECRET у .env}
+      SALT: ${LANGFUSE_SALT:?задайте LANGFUSE_SALT у .env}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?задайте LANGFUSE_ENCRYPTION_KEY у .env}
+      TELEMETRY_ENABLED: "false"
+      DATABASE_URL: postgresql://langfuse:${LANGFUSE_POSTGRES_PASSWORD:?задайте LANGFUSE_POSTGRES_PASSWORD у .env}@langfuse-postgres:5432/langfuse
+      CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+      CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:?задайте LANGFUSE_CLICKHOUSE_PASSWORD у .env}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_HOST: langfuse-redis
+      REDIS_PORT: "6379"
+      REDIS_AUTH: ${LANGFUSE_REDIS_AUTH:?задайте LANGFUSE_REDIS_AUTH у .env}
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:?задайте LANGFUSE_MINIO_PASSWORD у .env}
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:?задайте LANGFUSE_MINIO_PASSWORD у .env}
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+      LANGFUSE_INIT_ORG_ID: fp-travel
+      LANGFUSE_INIT_ORG_NAME: FP Travel
+      LANGFUSE_INIT_PROJECT_ID: fp-travel-mas
+      LANGFUSE_INIT_PROJECT_NAME: FP Travel MAS
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?задайте LANGFUSE_PUBLIC_KEY у .env}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?задайте LANGFUSE_SECRET_KEY у .env}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-admin@fp-travel.local}
+      LANGFUSE_INIT_USER_NAME: admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:?задайте LANGFUSE_INIT_USER_PASSWORD у .env}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/public/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  langfuse-worker:
+    image: docker.langfuse.com/langfuse/langfuse-worker:${LANGFUSE_IMAGE_TAG:-4.102.0}
+    restart: unless-stopped
+    depends_on:
+      langfuse-postgres: {condition: service_healthy}
+      langfuse-clickhouse: {condition: service_healthy}
+      langfuse-redis: {condition: service_healthy}
+      langfuse-minio: {condition: service_healthy}
+    networks: [obs-data]
+    environment:
+      <<: *langfuse-env
+
+  langfuse-postgres:
+    image: docker.io/postgres:17
+    restart: unless-stopped
+    networks: [obs-data]
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: ${LANGFUSE_POSTGRES_PASSWORD:?задайте LANGFUSE_POSTGRES_PASSWORD у .env}
+      POSTGRES_DB: langfuse
+      TZ: UTC
+    volumes: [langfuse-postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U langfuse -d langfuse"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  langfuse-clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:26.3.62.3
+    restart: unless-stopped
+    user: "101:101"
+    networks: [obs-data]
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:?задайте LANGFUSE_CLICKHOUSE_PASSWORD у .env}
+    volumes:
+      - langfuse-clickhouse-data:/var/lib/clickhouse
+      - langfuse-clickhouse-logs:/var/log/clickhouse-server
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  langfuse-minio:
+    image: cgr.dev/chainguard/minio
+    restart: unless-stopped
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    networks: [obs-data]
+    environment:
+      MINIO_ROOT_USER: langfuse
+      MINIO_ROOT_PASSWORD: ${LANGFUSE_MINIO_PASSWORD:?задайте LANGFUSE_MINIO_PASSWORD у .env}
+    volumes: [langfuse-minio-data:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 3s
+      timeout: 5s
+      retries: 12
+      start_period: 2s
+
+  langfuse-redis:
+    image: docker.io/redis:7
+    restart: unless-stopped
+    networks: [obs-data]
+    command: sh -c 'exec redis-server --requirepass "$$REDIS_AUTH" --maxmemory-policy noeviction'
+    environment:
+      REDIS_AUTH: ${LANGFUSE_REDIS_AUTH:?задайте LANGFUSE_REDIS_AUTH у .env}
+    volumes: [langfuse-redis-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_AUTH\" --no-auth-warning ping | grep -q PONG"]
+      interval: 3s
+      timeout: 5s
+      retries: 12
+
 volumes:
   agent-state:
   chroma-data:
@@ -336,9 +477,17 @@ volumes:
   eval-results:
   nats-data:
   records-db-data:
+  langfuse-postgres-data: {}
+  langfuse-clickhouse-data: {}
+  langfuse-clickhouse-logs: {}
+  langfuse-minio-data: {}
+  langfuse-redis-data: {}
 
 networks:
   edge: {}
   internal:
     internal: true
   egress: {}
+  obs: {}
+  obs-data:
+    internal: true

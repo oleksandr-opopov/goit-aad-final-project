@@ -100,6 +100,12 @@ pub fn app(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// Q-31/NFR-05: пояснення крю не зберігається і не віддається з PII, навіть якщо модель її повторила.
+fn mask_quality(mut q: Quality) -> Quality {
+    q.explanation = fp_shared::pii::mask_text(&q.explanation).0;
+    q
+}
+
 fn err(status: StatusCode, code: &str) -> Response {
     (status, Json(json!({"status": "error", "code": code}))).into_response()
 }
@@ -116,7 +122,11 @@ async fn submit(State(st): State<AppState>, headers: HeaderMap, Json(body): Json
     if !authorized(&st, &headers) {
         return err(StatusCode::UNAUTHORIZED, "unauthorized");
     }
-    let text = body.text.trim().to_string();
+    // NFR-05: відгук зберігається і оцінюється вже з замаскованим текстом (email, телефон, РНОКПП тощо)
+    let (text, pii_found) = fp_shared::pii::mask_text(body.text.trim());
+    if !pii_found.is_empty() {
+        tracing::info!(kinds = ?pii_found, "PII у відгуку замасковано");
+    }
     if text.is_empty() || text.chars().count() > MAX_TEXT_CHARS {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "invalid_feedback");
     }
@@ -138,7 +148,7 @@ async fn submit(State(st): State<AppState>, headers: HeaderMap, Json(body): Json
             "feedback_id": id}))).into_response();
     }
 
-    match st.scorer.score(id, &text).await {
+    match st.scorer.score(id, &text).await.map(mask_quality) {
         Ok(q) => {
             let stored = sqlx::query("INSERT INTO quality_scores (feedback_id, score, explanation, injection_suspected) \
                                       VALUES ($1, $2, $3, $4)")
@@ -250,7 +260,7 @@ async fn settle(st: &AppState, id: Uuid, text: &str, session_id: Option<&str>, s
                 let _ = set_status(&st.pool, id, "event_pending").await;
                 return false;
             }
-            match st.scorer.score(id, text).await {
+            match st.scorer.score(id, text).await.map(mask_quality) {
                 Ok(q) => {
                     let saved = sqlx::query(
                         "INSERT INTO quality_scores (feedback_id, score, explanation, injection_suspected) \

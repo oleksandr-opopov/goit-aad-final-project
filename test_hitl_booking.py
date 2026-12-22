@@ -216,3 +216,12 @@ async def test_booker_first_step_requires_tool_call_then_relaxes():
     out = await run_query(graph, "Розкажи про Париж", "hitl-required")
     assert out["stop_reason"] == "completed"
     assert brain.require_tool_calls == [True, False]
+
+
+def test_state_falls_back_to_sqlite_when_postgres_is_down(tmp_path):
+    # Q-19: недоступний PostgreSQL → запасний SQLite-файл, без падіння старту
+    from checkpointing import choose_state_target
+
+    fallback = str(tmp_path / "agent_state.db")
+    assert choose_state_target(None, fallback) == fallback
+    assert choose_state_target("postgresql://u:p@127.0.0.1:1/db", fallback) == fallback

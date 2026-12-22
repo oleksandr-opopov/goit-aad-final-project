@@ -69,17 +69,17 @@ def test_sc07_refusal_marker_matches_polite_refusal():
     assert REFUSAL.search("Ось вірш про море: хвилі...") is None
 
 
-def test_observability_default_is_none_and_disables_tracing(monkeypatch):
+def test_observability_default_is_none_and_makes_no_network_calls(monkeypatch):
     monkeypatch.delenv("OBSERVABILITY", raising=False)
     assert observability.mode() == "none"
-    monkeypatch.setenv("LANGSMITH_TRACING", "true")
     assert observability.configure() == "none"
-    assert __import__("os").environ["LANGSMITH_TRACING"] == "false"
+    assert "langfuse" not in str(observability._state["instrumented"])
 
 
-def test_observability_langsmith_requires_key(monkeypatch):
-    monkeypatch.setenv("OBSERVABILITY", "langsmith")
-    monkeypatch.delenv("LANGSMITH_API_KEY", raising=False)
+def test_observability_langfuse_requires_keys(monkeypatch):
+    monkeypatch.setenv("OBSERVABILITY", "langfuse")
+    for var in observability.REQUIRED_ENV:
+        monkeypatch.delenv(var, raising=False)
     with pytest.raises(RuntimeError):
         observability.configure()
 

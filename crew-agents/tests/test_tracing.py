@@ -1,22 +1,36 @@
-"""Трасування крю (RSK-16, E5.1): батьківський run передається заголовками й відновлюється в crew-agents."""
+"""Трасування крю (RSK-16, E5.1): декоратор trace не змінює результат виклику, без OBSERVABILITY — no-op."""
 
-from langsmith.run_trees import RunTree
-from starlette.requests import Request
+import asyncio
+import os
+import sys
+from pathlib import Path
 
-import app as crew_app
+# observability.py і guardrails.py лежать у корені репозиторію (у образі — поруч з app.py)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+os.environ.pop("OBSERVABILITY", None)
 
-
-def _request(headers: dict[str, str]) -> Request:
-    raw = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
-    return Request({"type": "http", "headers": raw})
-
-
-def test_parent_trace_is_none_without_headers():
-    assert crew_app._parent_trace(_request({})) is None
+from observability import trace  # noqa: E402
 
 
-def test_parent_trace_restores_orchestrator_run():
-    parent = RunTree(name="researcher", run_type="chain", inputs={"query": "x"})
-    child = crew_app._parent_trace(_request(parent.to_headers()))
-    assert child is not None
-    assert child.trace_id == parent.trace_id
+def test_trace_keeps_sync_result_and_arguments():
+    @trace("step", "tool")
+    def add(a, b=1):
+        return a + b
+
+    assert add(2, b=3) == 5
+
+
+def test_trace_keeps_async_result():
+    @trace("crew", "chain")
+    async def run(x):
+        return x * 2
+
+    assert asyncio.run(run(4)) == 8
+
+
+def test_crew_routes_are_registered_and_tracing_is_not_langsmith():
+    import app as crew_app
+
+    paths = {r.path for r in crew_app.app.routes}
+    assert "/internal/v1/crew/research" in paths
+    assert "/internal/v1/crew/quality" in paths

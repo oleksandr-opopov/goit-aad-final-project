@@ -151,3 +151,11 @@
 | T-524 | Тест вибору цілі оцінок `test_eval_target.py` (локальна і compose-гілка, без підпроцесів) | ✅ 3 тести, корінь 109 passed |
 | T-525 | Інтеграційний тест `records-service/tests/apply.rs`: повтор події не змінює БД | ✅ проти PostgreSQL 16 (тимчасовий контейнер); позначено `#[ignore]`, запуск `cargo test -- --ignored` з `RECORDS_TEST_DB_*` |
 | T-527 | Трасування крю: LLM- і tool-runs (`opencode_chat`, `search_knowledge`), контекст з orchestrator заголовками LangSmith, env LangSmith у `crew-agents` | ✅ у LangSmith: `researcher_crew` вкладено в `researcher`; `quality_crew` з LLM; тести `crew-agents/tests/test_tracing.py` (2) |
+| T-530 | Пам'ять агентів у ChromaDB (окрема колекція для відокремлюваних фактів сесії; Q-21) | ⬜ не реалізовано; потребує рішення, які дані зберігати і як обмежити ПІІ (маскування перед записом) |
+| T-531 | Алерти для публічного health (Q-30): канал Slack/Telegram або `/healthz/deep` у gateway | ⬜ чекає вибору каналу власника |
+| T-532 | Python-базу перевести на Chainguard з Python 3.13, якщо з'явиться (Q-25) | ⬜ Chainguard має лише 3.15; до появи 3.13 залишаємо `python:3.13-slim` і документуємо ризик |
+| T-533 | CI на GitHub (Q-26) | ⬜ відкладено за рішенням власника; потрібне підтвердження remote |
+| T-534 | Сценарій перебудови з нуля `scripts/rebuild_from_scratch.sh` і каталог тестів `docs/TEST_CATALOG.md` (Q-12) | ✅ сценарій пройшов: healthcheck 0, тести 134 + 18 passed |
+| T-535 | Фінальна серія NFR-02: 25 прогонів `scripts/eval_series.sh` (Q-24) | ✅ 25/25 прогонів 7/7; медіана 3385 мс, p90 9151 мс; файли `artifacts/eval_runs/final_*` |
+| T-536 | Тести порогу KB (Q-22): поріг ≥ 0.70, негативний тест відсіву | ✅ 2 тести, `test_knowledge_base.py` |
+| T-537 | Ідентифікатори сесій: сервер видає `ses_<hex>`, `POST /v1/sessions` (вимога власника 2026-12-22) | ✅ код і живий тест (201, `ses_…`); gateway перезбудовано |

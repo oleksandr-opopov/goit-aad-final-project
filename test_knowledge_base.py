@@ -63,3 +63,20 @@ def test_search_recovers_after_chroma_restart(monkeypatch):
     monkeypatch.setattr(kb, "_collection", Stale())  # кеш від старого процесу
     hits = kb.search("visa-free rules", top_k=3)
     assert [h["doc_id"] for h in hits] == ["visa-free"]
+
+
+def test_relevance_threshold_is_not_lowered_below_070():
+    """Q-22: поріг дистанції не менший за 0.70 (вищий = поблажливіший). Знизити його — зламати цей тест."""
+    assert kb.MAX_DISTANCE >= 0.70
+
+
+def test_search_drops_hits_just_beyond_threshold(monkeypatch):
+    """Q-22: негативний тест: документ трохи вище порогу відсіюється, трохи нижче — лишається."""
+    class Fake:
+        def query(self, **kwargs):
+            return {"ids": [["near", "far"]], "documents": [["a", "b"]],
+                    "distances": [[kb.MAX_DISTANCE - 0.01, kb.MAX_DISTANCE + 0.01]]}
+
+    monkeypatch.setattr(kb, "get_collection", lambda: Fake())
+    hits = kb.search("anything", top_k=2)
+    assert [h["doc_id"] for h in hits] == ["near"]

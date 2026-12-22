@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 from crewai import Agent, Crew, Process, Task
-from langsmith import traceable
+from observability import trace
 
 MAX_ITER = 4
 MAX_EXPLANATION = 500
@@ -87,7 +87,7 @@ def parse_verdict(raw: str) -> dict[str, Any]:
     }
 
 
-@traceable(name="quality_crew", run_type="chain")  # AD-11, RSK-16
+@trace("quality_crew", "chain")  # AD-11, RSK-16
 def quality_crew(text: str, llm: Any) -> dict[str, Any]:
     crew = build_quality_crew(llm, text)
     result = crew.kickoff()

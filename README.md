@@ -225,6 +225,15 @@ SINCE=2h scripts/collect_logs.sh     # лише за останні 2 годин
 
 У папці: `containers/<сервіс>.log` з мітками часу, `volumes/*.tar.gz` з журналами агентів і оцінок, `MANIFEST.txt` з кількістю рядків і розмірами. Скрипт монтує volume-и лише для читання і не перезапускає сервіси.
 
+### 4.2 Здоров'я і сповіщення
+
+```bash
+python3 scripts/healthcheck.py            # перевірка всіх систем; коди 0/1/2
+python3 scripts/healthcheck.py --smoke    # + наскрізний запит через LLM
+```
+
+Опис, розклад і прогалини: [docs/MONITORING.md](docs/MONITORING.md). Потоки даних: [docs/DATAFLOW.md](docs/DATAFLOW.md). Сценарії: [docs/USER_SCENARIOS.md](docs/USER_SCENARIOS.md). Заглушки: [docs/STUBS.md](docs/STUBS.md).
+
 ## 5. Результати
 
 Усі цифри з прогонів у контейнерах; файли в `artifacts/compose/`.

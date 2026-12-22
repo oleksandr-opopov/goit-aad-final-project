@@ -13,7 +13,7 @@
 | L1 | Стандартний вивід контейнерів (stdout/stderr) | усі сервіси | журнал Docker на хості (`json-file`) | діагностика, помилки, старт/стоп |
 | L2 | Файли-журнали агентів | orchestrator, eval-runner | volume `fp-travel_artifacts`, `fp-travel_eval-results` | траєкторія кроків, журнал підтверджень, результати оцінок |
 | L3 | Записи в PostgreSQL | orchestrator, records-service, feedback-service | `records-db`, схеми `orchestrator`, `records`, `feedback` | стан, бронювання, події, оцінки якості |
-| L4 | Трасування LangSmith | orchestrator, crew-agents (LangChain) | хмара LangSmith (зовнішній сервіс) | відлагодження LLM-викликів |
+| L4 | Трасування Langfuse (self-hosted, на цій машині) | orchestrator, crew-agents, eval-runner (LangChain, CrewAI, httpx) | Langfuse web і worker, сховища Langfuse у мережі `obs-data` | відлагодження агентів; вміст маскується до експорту (SEC-14) |
 
 Окремо існують застарілі SQLite-файли (`agent_state.db`, `outbox.db`) у volume `fp-travel_agent-state`. Їх описано в розділі 7.
 
@@ -125,7 +125,11 @@ Rust-рядки мають поля `timestamp` (RFC 3339, UTC), `level`, `field
 
 Поточні обсяги (вимірено): `orchestrator.checkpoints` 19 рядків, `checkpoint_writes` 83, `checkpoint_blobs` 29, `outbox` 12; `records.bookings` 29, `payments` 47, `events_seen` 282. Розмір усіх таблиць разом — порядку 1 МБ.
 
-### L4. LangSmith
+### L4. Langfuse (self-hosted, з 2026-12-22)
+
+LangSmith замінено на Langfuse, що працює на цій машині. Актуальний опис: [OPERATIONS.md](OPERATIONS.md) §13 і [CONTAINERS.md](CONTAINERS.md) §24. Абзаци нижче про LangSmith історичні; маскування до експорту (`mask_otel_spans`) додано.
+
+### L4-історія. LangSmith
 
 `LANGSMITH_TRACING` задається в `compose.yaml` і береться з `.env`. Значення за замовчуванням `false`. До 2026-12-22 у `.env` стояло `true`, і orchestrator та crew-agents надсилали трасу LLM-викликів (промпти, відповіді, виклики інструментів) у хмару LangSmith, проєкт `fp-travel-mas`. **Зараз трасування вимкнено**: `.env` містить `LANGSMITH_TRACING=false`, обидва сервіси пересоздано і перевірено (`false` у середовищі контейнерів).
 
