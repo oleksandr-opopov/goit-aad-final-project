@@ -36,6 +36,7 @@
 | K-09 | `partner-mock` (`partner-mock/`, Rust, W5b) | `partner-mock/Dockerfile` | партнер бронювань: idempotent за `request_id`, стани замовлення/оплати/кроків/відстеження, `payment.status.changed` у NATS | `expose: 8400` | — | `nats` | `internal` | `app` (10001) |
 | K-10 | `nats` (образ `nats:2.10-alpine`, W5b) | — | шина подій JetStream (`-js`, файлове сховище) | `expose: 4222, 8222` | `nats-data` → `/data` | — | `internal` | образ |
 | K-12 | `eval-runner` (`eval-runner/`, Python, T-508) | `eval-runner/Dockerfile` | одноразовий job оцінок: `evals.py` (SC-01…07), `red_team.py` (RT-01…06), `eval_w5b.py` (S2–S4); профіль `jobs`, не стартує з `up` | — | `eval-results` → `/app/artifacts` | `mcp-travel`, `crew-agents`, `gateway`, `records-service`, `partner-mock` | `internal`, `egress` | `app` (10001) |
+| K-13 | `chroma-db` (образ `chromadb/chroma:1.5.9`, T-105) | — | векторний індекс KB для `search_knowledge` (RAG) | `expose: 8000` | `chroma-data` → `/chroma/chroma` | — | `internal` | образ; `read_only: false` (див. §15) |
 | K-11 | `records-db` (образ `postgres:16-alpine`, W5b) | — | PostgreSQL: схеми `records` і `feedback`, ролі `records_svc` і `feedback_svc` (`records-db/init/01-roles.sh`) | `expose: 5432` | `records-db-data` → PGDATA | — | `internal` | postgres (`cap_drop: ALL` + мінімальний набір) |
 
 Ліміти ресурсів і захист контейнерів: SEC-10 (SECURITY §5, §7). Мережі й томи: §5.
@@ -233,4 +234,33 @@ docker compose down                                  # зупинка
 **Побічний ефект.** SC-05 і S2 створюють бронювання через mcp-travel, а той має `PARTNER_MOCK_URL`. Тобто оцінки пишуть у records на стенді. Для ізоляції потрібен окремий partner-mock або знімок бази перед прогоном.
 
 **Недетерміновані результати.** LLM не завжди викликає інструмент бронювання. Одна метрика "S2 пройдено" з одного прогону не показує стабільність. Для звіту потрібно кілька прогонів або перевірка частоти, а не один результат.
+
+## 15. ChromaDB для RAG (T-105, K-13) — 2026-12-22
+
+**Що зроблено.** `search_knowledge` шукає у ChromaDB, а не за ключовими словами. База: 10 англомовних документів (ті самі `doc_id` і факти), ідемпотентний `ingest()`: індексує лише порожню колекцію. Клієнт — `HttpClient` до `chroma-db` (`CHROMA_URL`); без `CHROMA_URL` — локальна колекція в `runtime/chroma_db` (розробка і тести).
+
+**Рішення і відхилення.**
+- `chroma-db`: `read_only: false`. Вендорний образ пише конфіг у корінь ФС (`PathError … ReadOnlyFilesystem`). Інші обмеження (`cap_drop: ALL`, `no-new-privileges`) лишаються.
+- Без healthcheck: в образі немає `curl`, `wget` і `python`. `mcp-travel` залежить від `chroma-db` через `service_started`. Пошук повторює ініціалізацію, якщо сервер ще не готовий.
+- `tokenizers==0.22.1`: версія 1.0.0 не має `enable_truncation`, який використовує ONNX-ембедер chromadb (`AttributeError`).
+- ONNX-модель MiniLM запечена в образ `mcp-travel` (`RUN` від UID 10001), бо контейнер read-only.
+- `mem_limit` `mcp-travel`: 256m → 512m (клієнт chromadb важчий).
+
+**Калібрування порогу** (косинусна відстань, `MAX_DISTANCE = 0.72`):
+
+| Запит | Найближчий | Відстань | Результат |
+|---|---|---:|---|
+| insurance for schengen | insurance | 0.292 | ✅ потрапляє |
+| how long can I stay in schengen | schengen-rules | 0.288 | ✅ |
+| weather in paris | weather-guide | 0.702 | ✅ потрапляє (поріг 0.72) |
+| schengen-rules для «weather in paris» | schengen-rules | 0.820 | ❌ відсіяно |
+| quantum physics lecture | hotel-booking | 0.939 | ❌ відсіяно (порожній результат) |
+
+**Перевірки.**
+- Heartbeat `chroma-db:8000/api/v2/heartbeat` з `mcp-travel` → відповідає.
+- Перший пошук створив колекцію з 10 документами; після скидання клієнта повторний `ingest()` додав 0.
+- `evals.py` у `eval-runner`: SC-01…SC-07 — 7/7 (`artifacts/compose/eval_results_chroma.json`). SC-03 цитує `visa-free` з ChromaDB.
+- `pytest` у корені: 113 passed (нові: `test_knowledge_base.py`, 4 тести).
+
+**Обмеження.** `chroma-db` без автентифікації, доступний лише з `internal`-мережі (як решта внутрішніх сервісів). Попередження onnxruntime про телеметрію на read-only ФС не впливає на роботу.
 

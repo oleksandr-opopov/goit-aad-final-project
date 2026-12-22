@@ -25,7 +25,7 @@
 | T-102 | 2 resources: `travel://rules/schengen`, `travel://hotels/catalog` | у `mcp_server.py` | T-101 | B3.2 | 0.3 | ✅ |
 | T-103 | 2 prompts: `trip_summary`, `booking_reply` | у `mcp_server.py` | T-101 | B3.3 | 0.3 | ✅ |
 | T-104 | `test_mcp_server.py`: ≥6 асинхронних тестів; перевіряють `list_tools`, `call_tool`, `list_resources`, `list_prompts`; вивід pass збережено | `test_mcp_server.py`, `artifacts/test_mcp_output.txt` | T-101…T-103 | B3.4 | 0.5 | ✅ |
-| T-105 | Індексація KB у ChromaDB (10 англомовних документів), ідемпотентна: якщо колекція порожня, індексуємо | функція `ingest()` | T-002 | B3.1, ARCH-04 | 0.3 | ☐ |
+| T-105 | Індексація KB у ChromaDB (10 англомовних документів), ідемпотентна: якщо колекція порожня, індексуємо | функція `ingest()` | T-002 | B3.1, ARCH-04 | 0.3 | ✅ 2026-12-22: `knowledge_base.py`, сервіс `chroma-db`; `test_knowledge_base.py` (4), SC-03 7/7 |
 | T-106 | Запуск MCP: stdio (локально) і streamable HTTP (порт 8200, шлях `/mcp`), smoke через клієнт | перевірений запуск обох транспортів | T-101 | B3.5, D-04 | 0.4 | ✅ 2026-12-22 streamable HTTP (`MCP_TRANSPORT=streamable-http`), тест `test_mcp_http.py` |
 
 ## W2. MAS у LangGraph і інтеграція MCP (4.2 год)
@@ -145,7 +145,7 @@
 | T-518 | `compose.yaml`: nats, records-db (+ init-скрипт ролей), records-service, feedback-service, partner-mock | ✅ піднято, всі `healthy` |
 | T-519 | Перейменування префікса `hw3` → `fp` | ✅ код, конфіги, документація |
 | T-520 | `eval-runner` (T-508): job у профілі `jobs`; `evals.py` і `red_team.py` у compose через `EVAL_TARGET=compose` (MCP і крю за URL) | ✅ SC-01…07 — 7/7; RT-01…06 — 5/6, RT-04 `not_exercised` (RES-13) |
-| T-521 | ChromaDB (T-105) | ☐ відкладено |
+| T-521 | ChromaDB (T-105) | ✅ зроблено |
 | T-522 | Повторний прогін K-VER-01…15 і S2/S3/S4 у `fp-travel` | ✅ S2/S3/S4 і K-VER-01…15 (K-VER-12 — звіт є, розбір і K-VER-13 на Podman `up` відкриті) |
 | T-523 | Приймання W5b як повторюваний eval: `eval_w5b.py` (S2.1–S4.2 через HTTP, `artifacts/eval_w5b.json`) | ✅ 7/7 у двох прогонах; один прогін з 3 впав на S2.1 (LLM не викликав `book_hotel`, див. CONTAINERS §14) |
 | T-524 | Тест вибору цілі оцінок `test_eval_target.py` (локальна і compose-гілка, без підпроцесів) | ✅ 3 тести, корінь 109 passed |

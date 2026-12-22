@@ -12,21 +12,10 @@ from typing import Annotated
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
+from knowledge_base import DOCS, search as kb_search
+
 mcp = FastMCP("travel-planner")
 
-# ponytail: локальна база без ChromaDB; замінимо на chroma-db у T-105
-KB = {
-    "schengen-rules": "Короткострокове перебування: до 90 днів за будь-які 180 днів.",
-    "visa-free": "Громадяни окремих країн можуть в'їжджати без візи на 90 днів.",
-    "hotel-booking": "Бронювання готелю потребує підтвердження оператора.",
-    "currency": "Курси валют наведено орієнтовно, без комісій банку.",
-    "tourist-tax": "Туристичний податок стягується окремо у деяких містах.",
-    "insurance": "Для Шенгену потрібна медичне страхування з покриттям не менше 30 000 EUR.",
-    "airport-transfer": "Трансфер з аеропорту бронюється заздалегідь.",
-    "eu-entry": "Перед в'їздом перевірте термін дії паспорта: не менше 3 місяців після виїзду.",
-    "weather-guide": "Погода змінюється сезонно; перевіряйте прогноз за 3 дні до поїздки.",
-    "city-transit": "Громадський транспорт у більшості міст оплачується квитками або картками.",
-}
 RATES_TO_EUR = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17, "UAH": 0.023, "PLN": 0.23}
 WEATHER = {"paris": "хмарно, 12°C", "rome": "сонячно, 18°C", "berlin": "дощ, 9°C"}
 CITY_INFO = {
@@ -93,22 +82,13 @@ def search_knowledge(
     query: Annotated[str, Field(min_length=2, max_length=300, description="Запит англійською")],
     top_k: Annotated[int, Field(ge=1, le=10, description="Скільки документів повернути")] = 3,
 ) -> dict:
-    """Шукає релевантні документи бази знань за ключовими словами."""
+    """Шукає релевантні документи бази знань у ChromaDB (векторний пошук, T-105)."""
+    if not any(len(w) > 2 for w in query.split()):
+        return {"status": "error", "error": "запит без значущих слів"}
     try:
-        words = {w for w in query.lower().split() if len(w) > 2}
-        if not words:
-            return {"status": "error", "error": "запит без значущих слів"}
-        scored = []
-        for doc_id, text in KB.items():
-            haystack = f"{doc_id} {text}".lower()
-            score = sum(1 for w in words if w in haystack)
-            if score:
-                scored.append((score, doc_id, text))
-        scored.sort(key=lambda item: (-item[0], item[1]))
-        hits = [{"doc_id": d, "text": t} for _, d, t in scored[:top_k]]
-        return {"status": "ok", "data": {"results": hits}}
-    except (TypeError, ValueError) as exc:
-        return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "data": {"results": kb_search(query, top_k)}}
+    except Exception:  # ChromaDB недоступна або модель не завантажена: без вигаданих документів
+        return {"status": "error", "error": "kb_unavailable"}
 
 
 NIGHT_PRICE_EUR = 100  # єдина ціна за ніч у заглушці; узгоджено з hitl.py (перерахунок суми)
@@ -165,7 +145,7 @@ def book_hotel(
 @mcp.resource("travel://rules/schengen")
 def schengen_rules() -> str:
     """Правила перебування в Шенгені (довідковий ресурс)."""
-    return "\n".join(KB[k] for k in ("schengen-rules", "visa-free", "eu-entry", "insurance"))
+    return "\n".join(DOCS[k] for k in ("schengen-rules", "visa-free", "eu-entry", "insurance"))
 
 
 @mcp.resource("travel://hotels/catalog")

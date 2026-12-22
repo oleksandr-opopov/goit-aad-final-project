@@ -1,0 +1,42 @@
+"""База знань у ChromaDB (T-105): ідемпотентне індексування і пороговий пошук. Локальна колекція у tmp_path."""
+
+import chromadb
+import pytest
+from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+
+import knowledge_base as kb
+
+
+@pytest.fixture
+def collection(tmp_path, monkeypatch):
+    monkeypatch.delenv("CHROMA_URL", raising=False)
+    monkeypatch.setenv("CHROMA_PATH", str(tmp_path / "chroma"))
+    monkeypatch.setattr(kb, "_collection", None)
+    yield kb.get_collection()
+    monkeypatch.setattr(kb, "_collection", None)
+
+
+def test_ingest_indexes_ten_docs_once(collection):
+    assert collection.count() == len(kb.DOCS) == 10
+    assert kb.ingest(collection) == 0  # повторно — no-op
+    assert collection.count() == 10
+
+
+def test_search_ranks_relevant_doc_first_and_drops_off_topic(collection):
+    hits = kb.search("insurance for schengen", top_k=3)
+    assert hits and hits[0]["doc_id"] == "insurance"
+    assert all(h["distance"] <= kb.MAX_DISTANCE for h in hits)
+    assert kb.search("quantum physics lecture", top_k=3) == []
+
+
+def test_docs_are_english_and_keep_schengen_facts():
+    assert "90 days" in kb.DOCS["schengen-rules"] and "180-day" in kb.DOCS["schengen-rules"]
+    assert all(text.isascii() or "EUR" in text for text in kb.DOCS.values())
+
+
+def test_chroma_url_selects_http_client(monkeypatch):
+    seen = {}
+    monkeypatch.setenv("CHROMA_URL", "http://chroma-db:8000")
+    monkeypatch.setattr(chromadb, "HttpClient", lambda host, port: seen.update(host=host, port=port) or "client")
+    assert kb._client() == "client"
+    assert seen == {"host": "chroma-db", "port": 8000}

@@ -26,17 +26,36 @@ services:
     environment:
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       PARTNER_MOCK_URL: http://partner-mock:8400
+      CHROMA_URL: http://chroma-db:8000
     expose: ["8200"]
     networks: [internal]
     depends_on:
       partner-mock: {condition: service_healthy}
-    mem_limit: 256m
+      chroma-db: {condition: service_started}  # образ без curl/python: healthcheck немає; search повторює ініціалізацію
+    mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8200/healthz', timeout=3)"]
       interval: 5s
       timeout: 4s
       retries: 12
       start_period: 10s
+    restart: unless-stopped
+
+  # chroma-db: векторний індекс KB (T-105, C-CHR). Окремий сервіс; лише internal-мережа.
+  chroma-db:
+    <<: *hardening
+    # вендорний образ пише конфіг у корінь ФС (PathError ReadOnlyFilesystem); решта обмежень лишається
+    read_only: false
+    image: chromadb/chroma:1.5.9
+    environment:
+      ANONYMIZED_TELEMETRY: "False"
+      IS_PERSISTENT: "TRUE"
+      PERSIST_DIRECTORY: /chroma/chroma
+    volumes:
+      - chroma-data:/chroma/chroma
+    expose: ["8000"]
+    networks: [internal]
+    mem_limit: 512m
     restart: unless-stopped
 
   crew-agents:
@@ -303,6 +322,7 @@ services:
 
 volumes:
   agent-state:
+  chroma-data:
   artifacts:
   eval-results:
   nats-data:

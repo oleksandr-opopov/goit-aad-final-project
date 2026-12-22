@@ -22,6 +22,7 @@
 | `gateway` | `POST /v1/feedback` (X-API-Key, input guard, PII) | ✅ 17 тестів (9 unit + 8 integration); ✅ у Kiri | S4, інʼєкція → 422 |
 | `orchestrator` | `booking.requested`/`confirmed`, детермінована верифікація, `request_id` | ✅ 4 офлайн-тести; ✅ у Kiri | S2, S3 |
 | `mcp-travel` | `book_hotel` через partner-mock (`PARTNER_MOCK_URL`) | ✅ у Kiri | S2 |
+| ChromaDB (`chroma-db`, T-105) | RAG через ChromaDB, 10 англомовних документів, ідемпотентний ingest, поріг 0.72 | ✅ у Kiri; SC 7/7 | `test_knowledge_base.py`, CONTAINERS §15 |
 | `compose.yaml` | nats, records-db (init-скрипт ролей), records, feedback, partner-mock | ✅ піднято, `healthy` | `kiri ps` |
 | NATS → records | Подія оплати від partner-mock доходить до `records.payments` | ✅ | `BK-…:payment:1`, `paid` |
 | S2 | Бронювання: `awaiting_approval` → approve → `completed`, відповідь з підсумком верифікації | ✅ | `w5b_flows.sh` |
@@ -45,7 +46,7 @@
 
 | Набір | Результат | Примітка |
 |---|---|---|
-| Корінь (`pytest`) | 109 passed | 4 тести booking-інтеграцій, 3 тести вибору цілі оцінок |
+| Корінь (`pytest`) | 113 passed | 4 тести booking-інтеграцій, 3 тести вибору цілі оцінок, 4 тести ChromaDB |
 | `shared` (Rust) | 2 passed | |
 | `gateway` (Rust) | 17 passed | 9 unit + 8 integration |
 | `partner-mock` (Rust) | 5 passed | |
@@ -82,7 +83,7 @@
 
 **Відкладено (за рішенням у TASKS W5b):**
 5. ~~`eval-runner` (T-508)~~ — зроблено (K-12, профіль `jobs`). SC 7/7, RT 5/6 (RT-04 — RES-13), W5b-eval 7/7 у двох з трьох прогонів. Один прогін упав на S2.1: LLM не викликав `book_hotel` (CONTAINERS §14).
-6. ChromaDB (T-105, T-521): RAG поки в пам'яті.
+6. ~~ChromaDB (T-105, T-521)~~ — зроблено 2026-12-22 (CONTAINERS §15).
 7. K-VER-13 на Podman: `up` не виконано. Podman VM не створювати і образи не видаляти без окремого дозволу.
 
 **Обмеження, які треба відобразити:**

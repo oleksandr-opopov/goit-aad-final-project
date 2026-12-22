@@ -34,7 +34,7 @@
 | ID | Вимога (скорочено) | Бали | Де в плані | Статус | Примітка |
 |---|---|---|---|---|---|
 | B1.1 | Supervisor маршрутизує до ≥3 агентів; conditional edges; свої prompts і tools | 10 | T-201, T-202, T-205, T-206, T-207 | ✅ | `RouteDecision`: `planner`, `booker`, `researcher`, `general` (відповідність прикладу ТЗ — AGENTS §3) |
-| B1.2 | ≥1 Plan-and-Execute і ≥1 Agentic RAG з ChromaDB | 8 | T-203 (P&E), T-204 (RAG), T-105 (KB) | ✅ | Кроки плану без tool відкидаються (тест T-203) |
+| B1.2 | ≥1 Plan-and-Execute і ≥1 Agentic RAG з ChromaDB | 8 | T-203 (P&E), T-204 (RAG), T-105 (KB) | ✅ | Кроки плану без tool відкидаються (тест T-203). RAG: ChromaDB (сервіс `chroma-db`), 10 англомовних документів, поріг 0.72 (T-105; CONTAINERS §15) |
 | B1.3 | SqliteSaver; крах → відновлення з того самого `thread_id` | 5 | T-208, T-210, T-507; K-VER-10 | ⚠ | REQUIREMENTS формулює як `SqliteSaver`. Реалізуємо `AsyncSqliteSaver` (граф асинхронний, AD-09); пояснюємо в README |
 | B1.4 | TrajectoryLogger з полем `agent_name` | 4 | T-003, T-209, T-308 | ✅ | Один `trajectory.json` для всього MAS |
 | B1.5 | Демо на ≥3 запитах різних типів | 3 | T-210 | ✅ | booker, planner, researcher; general — додатково |
