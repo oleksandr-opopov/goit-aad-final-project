@@ -157,7 +157,7 @@ services:
       feedback-service: {condition: service_healthy}
     mem_limit: 128m
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/healthz"]
+      test: ["CMD", "/usr/local/bin/gateway", "--healthcheck"]  # без curl в образі (CONTAINERS §17)
       interval: 5s
       timeout: 4s
       retries: 12

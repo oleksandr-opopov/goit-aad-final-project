@@ -3,6 +3,12 @@ use tokio::signal::unix::{SignalKind, signal};
 
 #[tokio::main]
 async fn main() {
+    // healthcheck контейнера без curl: `gateway --healthcheck` перевіряє /healthz на GATEWAY_BIND
+    if std::env::args().any(|a| a == "--healthcheck") {
+        let bind = std::env::var("GATEWAY_BIND").unwrap_or_else(|_| "127.0.0.1:8000".into());
+        let port = bind.rsplit(':').next().unwrap_or("8000");
+        std::process::exit(if gateway::health::probe_healthz(&format!("127.0.0.1:{port}")) { 0 } else { 1 });
+    }
     tracing_subscriber::fmt()
         .json()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
