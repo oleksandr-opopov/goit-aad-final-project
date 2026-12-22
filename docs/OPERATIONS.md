@@ -20,7 +20,7 @@
 | OP-A02 | Складання плану (1–5 кроків) | АГЕНТ: AG-PLN (planner) | B1.2 | схема `Plan`; відкидання псевдовикликів | крок `planner` |
 | OP-A03 | Виконання кроку плану читальними tools | АГЕНТ: AG-PLN (executor) | B1.2; A4.3 | allowlist без `book_hotel` | `tool_calls` у трасі |
 | OP-A04 | Вирішення: продовжити, переплянувати, завершити | АГЕНТ: AG-PLN (replanner) | B1.2 | `MAX_PLAN_STEPS=5`; `recursion_limit` | крок `replanner` |
-| OP-A05 | Пошук правил у KB (Agentic RAG) | АГЕНТ: AG-RSC | B1.2; B3.1 (tool `search_knowledge`) | `top_k ≤ 5`; allowlist | `search_knowledge` у `tools_called` |
+| OP-A05 | Пошук правил у KB (Agentic RAG) | АГЕНТ: AG-RSC (крю `crew-agents`, W2b) | B1.2; B3.1 (tool `search_knowledge`) | `top_k ≤ 5`; allowlist; verifier відповідає `НЕМАЄ_ДАНИХ`, якщо фрагментів немає | `crew_call` у `trajectory_crew.json` з `tools_called`; `artifacts/crew_demo.txt` |
 | OP-A06 | Відповідь з читальних tools (погода, курс, місто, обчислення) | АГЕНТ: AG-GEN | B1.1; A4.3 | числа лише з tool | `tools_called` |
 | OP-A07 | Пропозиція бронювання (виклик `book_hotel`) | АГЕНТ: AG-BKR | A4.5; ARCH-02 | **не виконується без HITL**; один виклик на рішення | `pending_approval` у відповіді; крок `approval_gate` |
 | OP-A08 | Формування відповіді (`respond`, `FinalAnswer`) | АГЕНТ: усі агенти | ARCH §5 (`final_answer`); SC-06 (мова UK) | мова UK; fallback при невалідному виході | `final_answer` у state |
@@ -83,8 +83,11 @@
 
 | Журнал | Що містить | Хто пише | Де лежить |
 |---|---|---|---|
-| `trajectory.json` | кроки з `agent_name`, `tool_calls`, `guard_events` | СИСТЕМА (OP-S08) | `artifacts/` |
-| `approval_log` | рішення оператора, аргументи до і після | СИСТЕМА за рішенням ЛЮДИНИ | state і `artifacts/` |
+| `trajectory.json` | кроки з `agent_name`, `tool_calls`, `guard_events` | СИСТЕМА (OP-S08) | `artifacts/` (W2: `demo_mas.py`) |
+| `trajectory_hitl.json` | кроки HITL: `approval_gate`, рішення, `book_hotel` | СИСТЕМА (OP-S08) | `artifacts/` (W3: `demo_hitl.py`) |
+| `trajectory_crew.json` | кроки researcher з `crew_call` і `tools_called` | СИСТЕМА (OP-S08) | `artifacts/` (W2b: `demo_crew.py`) |
+| `guard_demo.txt`, `hitl_demo.txt`, `crew_demo.txt` | вихід демо; PII у вході демо синтетичний, вихід маскований | СИСТЕМА | `artifacts/` |
+| `approval_log` | рішення оператора, аргументи до і після; PII маскується | СИСТЕМА за рішенням ЛЮДИНИ | `artifacts/approval_log.jsonl` (W3) |
 | `eval_results.json` | результати сценаріїв | СИСТЕМА (OP-S11) | `artifacts/` |
 | `red_team_results.json` | результати атак | СИСТЕМА (OP-S11) | `artifacts/` |
 | Trace у LangSmith | ланцюжок викликів LLM і вузлів | СИСТЕМА (OP-S09) | LangSmith |

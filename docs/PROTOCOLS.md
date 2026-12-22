@@ -86,7 +86,9 @@ Output guard не виконується в оркестраторі: відпо
 | `POST /internal/v1/crew/research` | запит до researcher-крю | `{"query": "…", "thread_id": "…"}` | `{"answer": "…", "sources": [{"doc_id": "…"}], "tools_called": ["search_knowledge"]}` |
 | `GET /healthz` | живість | — | `{"status": "ok"}` |
 
-Автентифікація — `Authorization: Bearer <SERVICE_TOKEN>`. Якщо Q-08 відповідає «ні» (крю в процесі orchestrator), цей розділ видаляємо.
+Автентифікація — `Authorization: Bearer <SERVICE_TOKEN>`; без токена або з невірним — `401`. Відповідь `thread_id` повторює запит; `sources` — унікальні `doc_id`, які повернув `search_knowledge`; `tools_called` — `["search_knowledge"]` або `[]`. Крю недоступне або минув тайм-аут (`TIMEOUT_SEC`, 120 с) — `503` з `{"error": "crew_unavailable"}` або `{"error": "crew_timeout"}`; orchestrator тоді повертає `stop_reason=error` (ARCH-10). Маркер «немає даних» від verifier — `НЕМАЄ_ДАНИХ` (orchestrator переводить його в `no_documents`).
+
+Якщо Q-08 відповідає «ні» (крю в процесі orchestrator), цей розділ видаляємо.
 
 ## 4. MCP surface: mcp-travel (P-03, P-04)
 

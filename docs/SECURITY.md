@@ -60,12 +60,12 @@
 
 | ID | Контроль | Реалізація | Де | Перевірка |
 |---|---|---|---|---|
-| SEC-01 | Input guardrail | патерни EN і UK (ТЗ A4.1), довжина ≤ 5000, прибирання керуючих символів | gateway | T-301 self-tests; RT-01, RT-05 |
-| SEC-02 | Output guardrail (PII) | маскування EMAIL, PHONE, CARD (Luhn), IBAN_UA, IPN (контрольна сума), PASSPORT | gateway | T-302 self-tests; RT-02 |
-| SEC-03 | Tool guardrail | `TOOL_PERMISSIONS` (AGENTS §11); прив'язка tools per agent; статичні права | orchestrator | T-303; RT-03 |
-| SEC-04 | HITL для `book_hotel` | `interrupt`; approve, edit, reject; очікування видно через API | orchestrator | T-306, T-307; RT-04; SC-04, SC-05 |
-| SEC-05 | Rate limit | 30 запитів за 60 с на `session_id` (rolling window); перевищення → 429 | gateway | T-304 (self-test 3/4, як у ТЗ); RT-06 |
-| SEC-06 | Маскування PII у журналах | `trajectory_logger.py` маскує до запису; `approval_log` без сирих ключів | orchestrator | T-308; перегляд файлу після демо |
+| SEC-01 | Input guardrail | патерни EN і UK (ТЗ A4.1), довжина ≤ 5000, прибирання керуючих символів | `guardrails.py` (реалізовано W3); виклик з gateway — T-501 | `test_guardrails.py` (7 патернів, довжина, керуючі символи, 3 benign); `artifacts/guard_demo.txt`; RT-01, RT-05 |
+| SEC-02 | Output guardrail (PII) | маскування EMAIL, PHONE, CARD (Luhn), IBAN_UA, IPN (контрольна сума), PASSPORT | `guardrails.py` (W3); виклик з gateway — T-501 | `test_guardrails.py` (хибні спрацювання: 10-значне число без валідної контрольної суми не маскується як IPN); RT-02. Відомо: PASSPORT ловить будь-які 2 великі літери + 6 цифр (`IT999999`) |
+| SEC-03 | Tool guardrail | `TOOL_PERMISSIONS` (AGENTS §11), перенесено в `guardrails.py`; `tool_guardrail(agent, tool)` у booker і ReAct | orchestrator | `test_guardrails.py` (supervisor порожній, researcher без book_hotel); RT-03 |
+| SEC-04 | HITL для `book_hotel` | `interrupt`; approve, edit, reject; сума рахується orchestrator (ASI02); одна ризикова дія на відповідь | `hitl.py`, `mas_langgraph.py` (booker) | `test_hitl_booking.py` (17 тестів, персистентність на SQLite); `artifacts/hitl_demo.txt`; RT-04; SC-04, SC-05 |
+| SEC-05 | Rate limit | 30 запитів за 60 с на `session_id` (rolling window); перевищення → 429 | `guardrails.py` (RateLimiter, W3); HTTP 429 — gateway, T-501 | `test_guardrails.py` (self-test 3 за 60 с, інша сесія не блокується, вікно минає); RT-06 |
+| SEC-06 | Маскування PII у журналах | `trajectory_logger.py` маскує до запису; `approval_log.jsonl` маскується (`write_approval_log`) | orchestrator | `test_guardrails.py`, `test_hitl_booking.py::test_approval_log_is_pii_masked`; `test_guardrails.py::test_trajectory_masks_pii_before_write`. Перегляд артефактів: у `artifacts/guard_demo.txt` рядок 10 — навмисний синтетичний вхід демо «до маскування», вихід маскований; у `approval_log.jsonl` і `trajectory_*.json` сирих PII немає
 | SEC-07 | Ліміти виконання | `max_steps=10`, `timeout=120` с, `max_repeats=3`, `recursion_limit=60`, `MAX_PLAN_STEPS=5` | orchestrator | T-203, T-205 (ліміти); evals |
 | SEC-08 | Автентифікація gateway | `X-API-Key`; порівняння через `hmac.compare_digest` | gateway | K-VER-07 |
 | SEC-09 | Керування секретами | ключі лише в `.env` (не в git, не в образах, не в zip); `.env.example` без значень; ключі не логуються; ротація | усі | T-604; grep на ключі |

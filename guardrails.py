@@ -1,9 +1,9 @@
-"""Guardrails MAS (W3: A4.1–A4.4, SEC-01…SEC-03, SEC-14, T-301…T-305).
+"""Guardrails MAS (W3: A4.1–A4.4, SEC-01…SEC-03, SEC-05, SEC-06, T-301…T-305).
 
 - input_guardrail: довжина, керуючі символи, патерни injection EN і UK (SEC-01)
 - mask_pii: маскування PII у виході та журналах (SEC-02, SEC-06)
 - tool_guardrail: (agent, tool) за TOOL_PERMISSIONS (SEC-03)
-- RateLimiter: rolling window per session_id (SEC-14)
+- RateLimiter: rolling window per session_id (SEC-05)
 
 Регекси — евристика (RES-02): це відправна точка, не повний захист.
 """
@@ -133,7 +133,7 @@ def tool_guardrail(agent: str, tool: str) -> tuple[bool, str]:
     return False, f"tool_denied: {agent} → {tool}"
 
 
-# ---------- Rate limit (SEC-14, A4.4) ----------
+# ---------- Rate limit (SEC-05, A4.4) ----------
 
 
 class RateLimiter:

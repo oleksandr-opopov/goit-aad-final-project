@@ -26,7 +26,7 @@
 | T-103 | 2 prompts: `trip_summary`, `booking_reply` | у `mcp_server.py` | T-101 | B3.3 | 0.3 | ✅ |
 | T-104 | `test_mcp_server.py`: ≥6 асинхронних тестів; перевіряють `list_tools`, `call_tool`, `list_resources`, `list_prompts`; вивід pass збережено | `test_mcp_server.py`, `artifacts/test_mcp_output.txt` | T-101…T-103 | B3.4 | 0.5 | ✅ |
 | T-105 | Індексація KB у ChromaDB (10 англомовних документів), ідемпотентна: якщо колекція порожня, індексуємо | функція `ingest()` | T-002 | B3.1, ARCH-04 | 0.3 | ☐ |
-| T-106 | Запуск MCP: stdio (локально) і streamable HTTP (порт 8200, шлях `/mcp`), smoke через клієнт | перевірений запуск обох транспортів | T-101 | B3.5, D-04 | 0.4 | ☐ |
+| T-106 | Запуск MCP: stdio (локально) і streamable HTTP (порт 8200, шлях `/mcp`), smoke через клієнт | перевірений запуск обох транспортів | T-101 | B3.5, D-04 | 0.4 | ✅ 2026-12-22 streamable HTTP (`MCP_TRANSPORT=streamable-http`), тест `test_mcp_http.py` |
 
 ## W2. MAS у LangGraph і інтеграція MCP (4.2 год)
 
@@ -51,10 +51,10 @@
 
 | ID | Задача | Результат | Залежить | Вимога | Год | Стан |
 |---|---|---|---|---|---|---|
-| T-220 | Сервіс `crew-agents/`: `Dockerfile`, `requirements.txt` (`crewai==1.15.54`, `crewai-tools[mcp]`); LLM через адаптер `BaseLLM` поверх `ChatOpenAI` з заголовком `x-opencode-session` (RSK-11) | сервіс і адаптер | T-214 | USR-10 | 0.3 | ☐ |
-| T-221 | Researcher-крю: `retriever` (`search_knowledge` через MCP), `verifier` (без tools); послідовний процес; `allow_delegation=False` | `crew-agents/crew_researcher.py` | T-220 | USR-10, B1.2 | 0.4 | ☐ |
-| T-222 | Внутрішній REST `POST /internal/v1/crew/research`; функція `researcher_crew()` з `@traceable` (AD-11) викликається з вузла `researcher` | ендпоінт і виклик | T-221, T-207 | USR-10, E5.1 | 0.3 | ☐ |
-| T-223 | Тести: офлайн (scripted LLM) і live-демо запиту, де відповідає researcher-крю | тести, вивід | T-222 | USR-10 | 0.2 | ☐ |
+| T-220 | Сервіс `crew-agents/`: `Dockerfile`, `requirements.txt` (`crewai==1.15.54`, `crewai-tools[mcp]`); LLM через адаптер `BaseLLM` поверх `ChatOpenAI` з заголовком `x-opencode-session` (RSK-11) | сервіс і адаптер | T-214 | USR-10 | 0.3 | ✅ 2026-12-22 `crew-agents/` (requirements, Dockerfile, образ зібрано через Kiri, smoke: 200/401, uid 10001); LLM — `opencode_llm.py` (RSK-11: LiteLLM не підходить, див. AGENTS §13); `crewai-tools` не потрібен |
+| T-221 | Researcher-крю: `retriever` (`search_knowledge` через MCP), `verifier` (без tools); послідовний процес; `allow_delegation=False` | `crew-agents/crew_researcher.py` | T-220 | USR-10, B1.2 | 0.4 | ✅ 2026-12-22 `crew-agents/crew_researcher.py` (retriever, verifier, sequential, allow_delegation=False) |
+| T-222 | Внутрішній REST `POST /internal/v1/crew/research`; функція `researcher_crew()` з `@traceable` (AD-11) викликається з вузла `researcher` | ендпоінт і виклик | T-221, T-207 | USR-10, E5.1 | 0.3 | ✅ 2026-12-22 `POST /internal/v1/crew/research` (Bearer), `researcher_crew()` з `@traceable`, вузол researcher через `crew_client.py` |
+| T-223 | Тести: офлайн (scripted LLM) і live-демо запиту, де відповідає researcher-крю | тести, вивід | T-222 | USR-10 | 0.2 | ✅ 2026-12-22 тести: 7 у crew-agents, 6 інтеграційних у корені; живе демо `artifacts/crew_demo.txt` |
 
 ## W3. Guardrails і HITL (2.9 год)
 

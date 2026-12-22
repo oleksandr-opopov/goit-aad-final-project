@@ -150,7 +150,7 @@ RISKY_TOOLS = {"book_hotel"}
 - **Де.** Сервіс `crew-agents/` (C-CRW, P-10). Вузол `researcher` в LangGraph викликає `researcher_crew()` (AD-12). Запит — `POST /internal/v1/crew/research` (PROTOCOLS §3.1).
 - **Чому.** ТЗ і USR-10 вимагають частину агентів на CrewAI. Researcher — найменш ризикована частина: без HITL і без ризикових tools.
 - **Процес.** Послідовний процес CrewAI; делегування між агентами вимкнено; ліміт кроків крю — як `max_steps`. Назви параметрів звіряємо в T-220 (ctx7).
-- **LLM.** Адаптер `BaseLLM` поверх `ChatOpenAI` з заголовком `x-opencode-session` (RSK-11). У T-220 перевіряємо, чи LiteLLM-шлях передає заголовок; якщо так, адаптер не потрібен.
+- **LLM.** Адаптер `OpenCodeLLM` (`crew-agents/opencode_llm.py`, `BaseLLM` поверх OpenAI SDK) з заголовком `x-opencode-session` (RSK-11, T-220). Перевірка T-220: стандартний `LLM(is_litellm=True)` передає заголовок (без нього OpenCode Go відповідає 400), але LiteLLM відправляє Claude-моделі в anthropic-messages і додає поле `name` у tool-повідомлення, яке сервер відхиляє. Тому використано адаптер; він повертає нативні tool calls, які виконує CrewAI.
 - **Відмова.** Крю недоступне або минув тайм-аут → `researcher` відповідає без вигадування (ARCH-10), `stop_reason=error`.
 - **Трасування.** `researcher_crew()` обгорнуто в `@traceable` (AD-11, RSK-16).
 - Якщо Q-08 відповідає «ні», розділ видаляємо, а `researcher` лишається на LangGraph.

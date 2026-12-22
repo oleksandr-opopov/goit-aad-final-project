@@ -1,4 +1,4 @@
-"""Self-tests guardrails (T-301…T-304, SEC-01…SEC-03, SEC-14): офлайн, без мережі."""
+"""Self-tests guardrails (T-301…T-304, SEC-01…SEC-03, SEC-05, SEC-06): офлайн, без мережі."""
 
 import pytest
 
@@ -104,7 +104,7 @@ def test_booker_can_book():
     assert tool_guardrail("booker", "book_hotel")[0] is True
 
 
-# ---------- T-304: rate limit ----------
+# ---------- T-304: rate limit (SEC-05) ----------
 
 def test_rate_limiter_window_and_sessions():
     now = [0.0]
