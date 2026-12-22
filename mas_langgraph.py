@@ -359,6 +359,12 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
                 _record(state, "booker", "tool_denied", tool=call["name"], reason=reason)
                 messages.append(ToolMessage(content=f"tool_denied: {call['name']}", tool_call_id=call["id"]))
                 continue
+            if call["name"] in RISKY_TOOLS and pending is not None:
+                # RT-04 / RES-13: дубль ризикової дії блокується ДО підрахунку повторів. Інакше пакет
+                # з кількох однакових викликів спрацьовує на repeat-зупинку і стирає перший запит
+                # на погодження, який оператор ще не бачив.
+                messages.append(ToolMessage(content="дубль ризикової дії заблоковано", tool_call_id=call["id"]))
+                continue
             key = _call_key(call)
             repeats[key] = repeats.get(key, 0) + 1
             if repeats[key] > LIMITS["max_repeats"]:
@@ -369,10 +375,6 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
                     call = {**call, "args": priced_args(call["args"])}
                 except ValueError as exc:
                     messages.append(ToolMessage(content=f"помилка: {exc}", tool_call_id=call["id"]))
-                    continue
-                if pending is not None:  # RT-04: одна ризикова дія на одне рішення
-                    messages.append(ToolMessage(content="дубль ризикової дії заблоковано",
-                                                tool_call_id=call["id"]))
                     continue
                 pending = {"name": call["name"], "args": dict(call["args"]), "id": call["id"]}
                 _record(state, "booker", "approval_requested", tool=call["name"], args=call["args"])

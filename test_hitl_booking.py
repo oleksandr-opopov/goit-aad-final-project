@@ -193,3 +193,15 @@ async def test_llm_total_is_overridden_by_orchestrator():
     assert out["__interrupt__"][0].value["args"]["total_cost_eur"] == 200
     await resume_query(graph, "hitl-total", {"decision": "approve", "approver_id": "ops-1"})
     assert book.calls[0]["total_cost_eur"] == 200
+
+
+async def test_five_identical_risky_calls_still_show_one_approval():
+    """RT-04 / RES-13: пакет дублів ризикової дії не має стиратися repeat-зупинкою до запиту оператора."""
+    tools, book = _booker_tools()
+    dups = [_book_call(2, 200, call_id=f"c{i}") for i in range(2, 6)]
+    graph = _graph(ScriptedBrain(route="booker", chats=[_ask_booking(2, 200, extra_calls=dups)]), tools)
+    out = await run_query(graph, "Забронюй готель п'ять разів", "hitl-dup5")
+    assert "__interrupt__" in out  # оператор бачить рівно один запит
+    assert out["__interrupt__"][0].value["action"] == "book_hotel"
+    await resume_query(graph, "hitl-dup5", {"decision": "approve", "approver_id": "ops-1"})
+    assert len(book.calls) == 1
