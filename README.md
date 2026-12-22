@@ -197,7 +197,10 @@ kiri compose -p fp-travel down -v      # видаляє томи: стан аг�
 
 Трасування — LangSmith, проєкт `fp-travel-mas`. Увімкнення: `OBSERVABILITY=langsmith` і `LANGSMITH_API_KEY` у `.env`.
 
-Що видно в трасі одного запиту: `supervisor` → агент (`researcher`, `booker`, …) → `researcher_crew` → `opencode_chat` (LLM) і `search_knowledge` (tool). Відгук: `quality_crew` → `opencode_chat`. Крю вкладено в узел orchestrator через заголовки LangSmith. Виняток: відгуки з `feedback-service` (Rust) не передають контекст, тому `quality_crew` там окремий корінь.
+Що видно в трасі одного запиту: `supervisor` → агент (`researcher`, `booker`, …) → `researcher_crew` → `opencode_chat` (LLM) і `search_knowledge` (tool). Відгук: `quality_crew` → `opencode_chat`. Крю вкладено в узел orchestrator через заголовки LangSmith.
+
+Приклад трасування (корневий запуск `LangGraph`, 7 дочірніх кроків, статус success, проєкт `fp-travel-mas`): https://smith.langchain.com/o/19efd1de-46b9-4e6d-9776-88523eeafd10/projects/p/7b86771c-655e-43bb-ac66-b8895a4c505e/r/01a29d70-8609-75eb-be7b-a5397d0d19f3  
+Доступ до трасу потрібен обліковий запис LangSmith власника ключа. Виняток: відгуки з `feedback-service` (Rust) не передають контекст, тому `quality_crew` там окремий корінь.
 
 ---
 
