@@ -67,7 +67,7 @@
 | planner | Plan-and-Execute: план кроків, виконання, перепланування | `get_weather`, `convert_currency`, `get_city_info`, `calculate`, `search_knowledge` |
 | booker | Бронювання з HITL-погодженням | `book_hotel`, `get_city_info`, `search_knowledge` |
 | researcher | RAG: пошук у базі знань через крю | `search_knowledge` (через крю) |
-| general | Відповіді без інструментів, відмова поза доменом | немає |
+| general | Одне просте питання про погоду, валюту або довідку про місто; відмова поза доменом | `get_weather`, `convert_currency`, `get_city_info`, `calculate` |
 | крю пошуку | `retriever` викликає `search_knowledge`; `verifier` відповідає лише з фрагментів, інакше `НЕМАЄ_ДАНИХ` | MCP |
 | крю оцінки | `analyst` оцінює відгук; `arbiter` перевіряє на маніпуляції (prompt injection) | немає |
 
