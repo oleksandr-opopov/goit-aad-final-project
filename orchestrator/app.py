@@ -2,7 +2,7 @@
 
 Ендпоінти (PROTOCOLS §3): POST …/messages, POST …/resume, GET …/threads/{id}, GET /healthz.
 Input guard і output guard тут не виконуються: їх робить gateway. Доступ лише з мережі internal, Bearer SERVICE_TOKEN.
-Стан потоку відновлюється з SQLite (`agent_state.db`), тому очікування HITL переживає рестарт (K-VER-10).
+Стан потоку зберігається в PostgreSQL (схема orchestrator, ORCH_DB_URL), тому очікування HITL переживає рестарт (K-VER-10).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from typing import Any, Awaitable, Callable, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from langchain_openai import ChatOpenAI
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from checkpointing import open_checkpointer
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 import httpx
@@ -92,7 +92,7 @@ def create_app(*, token: str, state_db: str, artifacts_dir: str, build_graph_fn:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         log = TrajectoryLogger(artifacts / "trajectory.json")
-        async with AsyncSqliteSaver.from_conn_string(state_db) as saver:
+        async with open_checkpointer(state_db) as saver:
             app.state.graph = await build_graph_fn(saver, log)
             app.state.log = log
             app.state.locks = {}
@@ -208,7 +208,7 @@ async def production_graph(saver: Any, log: TrajectoryLogger) -> Any:
     hooks = None
     if partner:
         hooks = BookingIntegrations(os.getenv("NATS_URL", "nats://nats:4222"), partner, token,
-                                    outbox=EventOutbox(os.getenv("OUTBOX_DB", "/data/state/outbox.db")))
+                                    outbox=EventOutbox(os.getenv("OUTBOX_DB") or os.getenv("ORCH_DB_URL") or "/data/state/outbox.db"))
         hooks.start()
     return build_graph(LLMBrain(make_llm(), tools), tools, checkpointer=saver, log=log, research_fn=research,
                        booking_hooks=hooks)
@@ -219,7 +219,8 @@ def create_app_from_env() -> FastAPI:
     token = os.getenv("SERVICE_TOKEN", "")
     return create_app(
         token=token,
-        state_db=os.getenv("STATE_DB", "/data/state/agent_state.db"),
+        # ORCH_DB_URL — основне сховище (PostgreSQL, схема orchestrator); STATE_DB — запасний файл SQLite
+        state_db=os.getenv("ORCH_DB_URL") or os.getenv("STATE_DB", "/data/state/agent_state.db"),
         artifacts_dir=os.getenv("ARTIFACTS_DIR", "/data/artifacts"),
         build_graph_fn=production_graph,
         timeout_sec=float(os.getenv("TIMEOUT_SEC", "120")),

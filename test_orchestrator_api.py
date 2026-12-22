@@ -42,8 +42,8 @@ def _builder(book: FakeTool):
     return build
 
 
-def _app(tmp_path: Path, book: FakeTool):
-    return orch.create_app(token=TOKEN, state_db=str(tmp_path / "state.db"), artifacts_dir=str(tmp_path / "art"),
+def _app(tmp_path: Path, book: FakeTool, state_db: str | None = None):
+    return orch.create_app(token=TOKEN, state_db=state_db or str(tmp_path / "state.db"), artifacts_dir=str(tmp_path / "art"),
                            build_graph_fn=_builder(book))
 
 
@@ -96,14 +96,14 @@ def test_resume_without_pending_decision_is_409(tmp_path):
         assert r.status_code == 409
 
 
-def test_crash_resume_keeps_pending_approval_across_restart(tmp_path):
+def test_crash_resume_keeps_pending_approval_across_restart(tmp_path, store_target):
     """K-VER-10 у мініатюрі: очікування HITL переживає рестарт процесу (новий застосунок на тому самому SQLite)."""
     book = FakeTool("book_hotel", json.dumps({"status": "ok", "data": BOOKED}))
-    with TestClient(_app(tmp_path, book)) as c:
+    with TestClient(_app(tmp_path, book, store_target)) as c:
         c.post("/internal/v1/threads/t-crash/messages", json={"message": "Забронюй"}, headers=_auth())
     # перший процес завершено; новий застосунок читає той самий state.db
     book2 = FakeTool("book_hotel", json.dumps({"status": "ok", "data": BOOKED}))
-    with TestClient(_app(tmp_path, book2)) as c:
+    with TestClient(_app(tmp_path, book2, store_target)) as c:
         st = c.get("/internal/v1/threads/t-crash", headers=_auth()).json()
         assert st["status"] == "awaiting_approval" and st["pending_approval"]["tool"] == "book_hotel"
         r = c.post("/internal/v1/threads/t-crash/resume",

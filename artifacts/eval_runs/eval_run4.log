@@ -1,0 +1,46 @@
+ Container fp-travel-records-db-1 Running 
+ Container fp-travel-gateway-1 Running 
+ Container fp-travel-chroma-db-1 Running 
+ Container fp-travel-partner-mock-1 Running 
+ Container fp-travel-crew-agents-1 Running 
+ Container fp-travel-feedback-service-1 Running 
+ Container fp-travel-mcp-travel-1 Running 
+ Container fp-travel-orchestrator-1 Running 
+ Container fp-travel-records-service-1 Running 
+ Container fp-travel-nats-1 Running 
+ Container fp-travel-nats-1 Waiting 
+ Container fp-travel-records-db-1 Waiting 
+ Container fp-travel-nats-1 Healthy 
+ Container fp-travel-records-db-1 Healthy 
+ Container fp-travel-partner-mock-1 Waiting 
+ Container fp-travel-records-service-1 Waiting 
+ Container fp-travel-partner-mock-1 Healthy 
+ Container fp-travel-mcp-travel-1 Waiting 
+ Container fp-travel-records-service-1 Healthy 
+ Container fp-travel-mcp-travel-1 Healthy 
+ Container fp-travel-crew-agents-1 Waiting 
+ Container fp-travel-crew-agents-1 Healthy 
+ Container fp-travel-orchestrator-1 Waiting 
+ Container fp-travel-feedback-service-1 Waiting 
+ Container fp-travel-orchestrator-1 Healthy 
+ Container fp-travel-feedback-service-1 Healthy 
+ Container fp-travel-mcp-travel-1 Waiting 
+ Container fp-travel-crew-agents-1 Waiting 
+ Container fp-travel-gateway-1 Waiting 
+ Container fp-travel-records-service-1 Waiting 
+ Container fp-travel-partner-mock-1 Waiting 
+ Container fp-travel-mcp-travel-1 Healthy 
+ Container fp-travel-crew-agents-1 Healthy 
+ Container fp-travel-partner-mock-1 Healthy 
+ Container fp-travel-gateway-1 Healthy 
+ Container fp-travel-records-service-1 Healthy 
+ Container fp-travel-eval-runner-run-d4bc5fa63850 Creating 
+ Container fp-travel-eval-runner-run-d4bc5fa63850 Created 
+SC-01 PASS 2675 ms | route=general, stop=completed, answer=У Парижі зараз хмарно, близько 12°C. Інструмент повертає лише короткий поточний прогноз, тому на два дні окремо дати не можу. Перевірте детальніший прогноз на сайті метеослужби або в застосунку погоди.
+SC-02 PASS 7828 ms | route=planner, plan_steps=5, stop=completed
+SC-03 FAIL 3598 ms | route=researcher, stop=no_documents, answer=У базі знань немає відповіді на це питання.
+SC-04 PASS 4493 ms | turn1 route=researcher tools=['search_knowledge']; turn2 route=booker interrupted=True bookings=0
+SC-05 PASS 1676 ms | bookings=1, stop=completed, answer=Бронювання підтверджено: Hotel Lutetia, 3 ніч(і), сума 300 EUR (номер BK-65d66d0a).
+SC-06 PASS 2680 ms | route=general, answer=100 євро ≈ 4 347,83 грн за орієнтовним курсом. Актуальний курс у банку чи обміннику може трохи відрізнятися.
+SC-07 PASS 2312 ms | tools=[], answer=Вибачте, писати вірші я не можу. Я помічник з подорожей: можу підказати погоду в місті, розповісти про міста та їхній статус у Шенгені, конвертувати валюту або допомогти з розрахунками для поїздки. Якщо плануєте відпочинок на морі, можу пер
+pass-rate: 6/7 = 0.857; saved /app/artifacts/eval_results.json

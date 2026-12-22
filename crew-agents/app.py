@@ -10,6 +10,7 @@ import asyncio
 import contextvars
 import hmac
 import json
+import logging
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +27,10 @@ from crew_quality import quality_crew
 from crew_researcher import researcher_crew
 
 TIMEOUT_SEC = float(os.getenv("TIMEOUT_SEC", "120"))
+
+# Логи в stderr (docker logs). CrewAI сам ковтає винятки tool, тож причину пишемо тут.
+log = logging.getLogger("crew_agents")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 class ResearchIn(BaseModel):
@@ -55,8 +60,12 @@ def mcp_search(query: str, top_k: int = 3) -> list[dict[str, Any]]:
     Виклик іде в окремому потоці з власним loop.
     """
     ctx = contextvars.copy_context()  # трасування: контекст LangSmith має дійти до потоку
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(ctx.run, asyncio.run, _mcp_search(query, top_k)).result(timeout=60)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(ctx.run, asyncio.run, _mcp_search(query, top_k)).result(timeout=60)
+    except Exception:
+        log.exception("search_knowledge via MCP failed: query_len=%d top_k=%d", len(query), top_k)
+        raise
 
 
 async def _mcp_search(query: str, top_k: int) -> list[dict[str, Any]]:
@@ -72,6 +81,10 @@ async def _mcp_search(query: str, top_k: int) -> list[dict[str, Any]]:
                 await session.initialize()
                 res = await session.call_tool("search_knowledge", {"query": query, "top_k": top_k})
     payload = json.loads(res.content[0].text)
+    # Помилка tool раніше ставала порожнім результатом і виглядала як «документів немає».
+    # Тепер це явний виняток: у логах crew-agents видно причину (kb_unavailable, тип винятку).
+    if payload.get("status") != "ok":
+        raise RuntimeError(f"search_knowledge failed: {payload.get('error')} ({payload.get('detail', '-')})")
     return payload.get("data", {}).get("results", [])
 
 

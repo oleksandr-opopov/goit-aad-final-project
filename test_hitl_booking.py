@@ -5,7 +5,7 @@ import json
 import pytest
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from checkpointing import open_checkpointer
 
 from hitl import decide, write_approval_log
 from mas_langgraph import build_graph, resume_query, run_query
@@ -159,15 +159,15 @@ async def test_safe_tool_runs_without_interrupt():
     assert out["stop_reason"] == "completed" and book.calls == []
 
 
-async def test_restart_while_awaiting_approval_resumes_from_sqlite(tmp_path):
-    """B1.3: процес зупинено в статусі awaiting_approval; новий граф з тим самим файлом завершує потік."""
-    db = tmp_path / "agent_state.db"
+async def test_restart_while_awaiting_approval_resumes_from_store(store_target):
+    """B1.3: процес зупинено в статусі awaiting_approval; новий граф з тим самим сховищем завершує потік."""
+    db = store_target
     tools, book = _booker_tools()
-    async with AsyncSqliteSaver.from_conn_string(str(db)) as saver:
+    async with open_checkpointer(db) as saver:
         graph = _graph(ScriptedBrain(route="booker", chats=[_ask_booking(2, 200)]), tools, checkpointer=saver)
         out = await run_query(graph, "Забронюй Париж", "hitl-restart")
         assert "__interrupt__" in out
-    async with AsyncSqliteSaver.from_conn_string(str(db)) as saver:
+    async with open_checkpointer(db) as saver:
         graph2 = _graph(ScriptedBrain(route="booker", chats=[]), tools, checkpointer=saver)
         done = await resume_query(graph2, "hitl-restart", {"decision": "approve", "approver_id": "ops-1"})
     assert done["stop_reason"] == "completed"

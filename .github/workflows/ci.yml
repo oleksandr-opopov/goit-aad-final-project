@@ -1,0 +1,44 @@
+# CI: тести корня (HITL, outbox, оркестратор, ChromaDB-клієнт) на PostgreSQL і crew-agents.
+# Скан образів (kiri scan / Grype) і збірка контейнерів тут не виконуються: див. docs/CONTAINERS.md §17, RES-10.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  root-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: fptest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d fptest" --health-interval 5s --health-retries 20
+    env:
+      TEST_POSTGRES_URL: postgresql://ci:ci-only@127.0.0.1:5432/fptest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt pytest
+      - run: pytest -q
+
+  crew-agents-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crew-agents
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest -q

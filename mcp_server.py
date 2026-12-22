@@ -5,6 +5,7 @@ Tools повертають словник {"status": "ok", "data": ...} або {
 """
 
 import hmac
+import logging
 import os
 import uuid
 from typing import Annotated
@@ -13,6 +14,12 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from knowledge_base import DOCS, search as kb_search
+
+# Логи йдуть у stderr: у режимі stdio stdout зайнятий протоколом MCP, тож туди не пишемо.
+log = logging.getLogger("mcp_server")
+
+# Код помилки "kb_unavailable": клієнт tool бачить його в полі "error" (поле "status" = "error").
+KB_UNAVAILABLE = "kb_unavailable"
 
 mcp = FastMCP("travel-planner")
 
@@ -87,8 +94,17 @@ def search_knowledge(
         return {"status": "error", "error": "запит без значущих слів"}
     try:
         return {"status": "ok", "data": {"results": kb_search(query, top_k)}}
-    except Exception:  # ChromaDB недоступна або модель не завантажена: без вигаданих документів
-        return {"status": "error", "error": "kb_unavailable"}
+    except Exception as exc:
+        # Раніше тут була голе "kb_unavailable" без причини, і в логах не було нічого.
+        # Тепер: повний traceback у лог (docker logs / stderr), а агент отримує тип винятку.
+        # Текст запиту не логуємо (це питання користувача), лише довжину.
+        log.exception("search_knowledge failed: query_len=%d top_k=%d", len(query), top_k)
+        return {
+            "status": "error",
+            "error": KB_UNAVAILABLE,
+            "message": "База знань тимчасово недоступна (ChromaDB). Відповідь без документів не вигадуємо.",
+            "detail": type(exc).__name__,
+        }
 
 
 NIGHT_PRICE_EUR = 100  # єдина ціна за ніч у заглушці; узгоджено з hitl.py (перерахунок суми)
@@ -211,6 +227,8 @@ if __name__ == "__main__":
     transport = os.getenv("MCP_TRANSPORT", "stdio")
     if transport == "streamable-http":
         import uvicorn
+
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
         host = os.getenv("MCP_HOST", "127.0.0.1")
         port = int(os.getenv("MCP_PORT", "8200"))

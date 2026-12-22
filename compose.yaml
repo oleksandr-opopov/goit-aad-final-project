@@ -111,7 +111,8 @@ services:
       CREW_AGENTS_URL: http://crew-agents:8300
       NATS_URL: nats://nats:4222
       PARTNER_MOCK_URL: http://partner-mock:8400
-      STATE_DB: /data/state/agent_state.db
+      # основне сховище: PostgreSQL, схема orchestrator (checkpointer і outbox); роль orchestrator_svc
+      ORCH_DB_URL: postgresql://orchestrator_svc:${ORCH_DB_PASSWORD}@records-db:5432/${POSTGRES_DB:-fp}?options=-csearch_path%3Dorchestrator
       ARTIFACTS_DIR: /data/artifacts
       TIMEOUT_SEC: ${TIMEOUT_SEC:-120}
       MAX_REPEATS: ${MAX_REPEATS:-3}
@@ -127,6 +128,7 @@ services:
       crew-agents: {condition: service_healthy}
       nats: {condition: service_healthy}
       partner-mock: {condition: service_healthy}
+      records-db: {condition: service_healthy}
       records-service: {condition: service_healthy}
     mem_limit: 512m
     healthcheck: *py-health-8100
@@ -189,6 +191,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       RECORDS_DB_PASSWORD: ${RECORDS_DB_PASSWORD:-}
       FEEDBACK_DB_PASSWORD: ${FEEDBACK_DB_PASSWORD:-}
+      ORCH_DB_PASSWORD: ${ORCH_DB_PASSWORD:-}
     volumes:
       - records-db-data:/var/lib/postgresql/data
       - ./records-db/init:/docker-entrypoint-initdb.d:ro

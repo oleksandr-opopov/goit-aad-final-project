@@ -71,11 +71,11 @@ def test_delivery_keeps_order_and_each_event_has_its_own_id():
     assert len({e["event_id"] for _, e in js.delivered}) == 2
 
 
-def test_outbox_on_disk_survives_orchestrator_restart(tmp_path):
-    db = tmp_path / "outbox.db"
-    EventOutbox(str(db)).add("booking.confirmed", b'{"event_id": "e1"}')  # перший процес записав і завершився
+def test_outbox_on_disk_survives_orchestrator_restart(store_target):
+    db = store_target  # PostgreSQL, якщо задано TEST_POSTGRES_URL; інакше файл SQLite
+    EventOutbox(db).add("booking.confirmed", b'{"event_id": "e1"}')  # перший процес записав і завершився
 
-    rows = EventOutbox(str(db)).pending()  # новий процес бачить чергу
+    rows = EventOutbox(db).pending()  # новий процес бачить чергу
     assert [(s, b) for _, s, b in rows] == [("booking.confirmed", b'{"event_id": "e1"}')]
 
 

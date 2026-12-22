@@ -29,7 +29,7 @@
   │   ▼                                                             │
   │ nats :4222 (JetStream) ──► records-service :8500 (проєкція)     │
   │                           feedback-service :8600 ──► crew-agents│
-  │ records-db (PostgreSQL 16): схеми records, feedback             │
+  │ records-db (PostgreSQL 16): records, feedback, orchestrator (схеми) │
   │ eval-runner (job, профіль jobs) — оцінки і red-team             │
   └──────┬──────────────────────────────────────────────────────────┘
          │ мережа egress: лише orchestrator і crew-agents            межа TB-4
@@ -42,7 +42,7 @@
 | Сервіс | Мова | Роль | Порт | Мережа |
 |---|---|---|---|---|
 | `gateway` | Rust (axum) | Вхід: API-ключ, rate limit, input guard (422), маскування PII у відповіді, `POST /v1/feedback` | 8000 (127.0.0.1) | edge, internal |
-| `orchestrator` | Python, LangGraph | Supervisor, агенти planner/booker/researcher/general, HITL (`interrupt`), checkpoint у SQLite | 8100 | internal, egress |
+| `orchestrator` | Python, LangGraph | Supervisor, агенти planner/booker/researcher/general, HITL (`interrupt`), checkpoint і outbox у PostgreSQL (схема `orchestrator`) | 8100 | internal, egress |
 | `mcp-travel` | Python, FastMCP | MCP-сервер: 5 tools, 2 resources, 2 prompts; пошук у ChromaDB; бронювання через partner-mock | 8200 | internal |
 | `chroma-db` | ChromaDB 1.5.9 | Векторний індекс бази знань (10 документів) | 8000 (internal) | internal |
 | `crew-agents` | Python, CrewAI | Крю пошуку (retriever + verifier) і крю оцінки відгуку (analyst + arbiter) | 8300 | internal, egress |
@@ -50,7 +50,7 @@
 | `nats` | NATS 2.10 (JetStream) | Шина подій: потоки TRAVEL і QUALITY, dead-letter після 5 спроб | 4222 | internal |
 | `records-service` | Rust (axum, sqlx) | Споживачі подій: дедуплікація за `event_id`, проєкція бронювань, GET бронювання | 8500 | internal |
 | `feedback-service` | Rust (axum, sqlx) | Відгуки: зберігання, подія `feedback.submitted`, оцінка через `crew-agents`, `quality.scored` | 8600 | internal |
-| `records-db` | PostgreSQL 16 | Схеми `records` і `feedback`; окремі ролі `records_svc` і `feedback_svc` | 5432 (internal) | internal |
+| `records-db` | PostgreSQL 16 | Схеми `records`, `feedback`, `orchestrator`; окремі ролі `records_svc`, `feedback_svc`, `orchestrator_svc` | 5432 (internal) | internal |
 | `eval-runner` | Python | Одноразовий job: SC-01…SC-07, RT-01…RT-06, приймання W5b (профіль `jobs`) | — | internal, egress |
 
 ### 1.3 Потоки
@@ -204,6 +204,25 @@ kiri compose -p fp-travel down -v      # видаляє томи: стан аг�
 
 ---
 
+### 4.1 Логи і збір для аналізу
+
+| Джерело | Де лежить | Як подивитися |
+|---|---|---|
+| stdout/stderr контейнерів (Python: `logging`, Rust: JSON `tracing`) | Docker log driver | `docker logs -t fp-travel-<сервіс>-1` |
+| `trajectory.json`, `approval_log.jsonl` | volume `fp-travel_artifacts` | `scripts/collect_logs.sh` |
+| `eval_results.json` та інші результати оцінок | volume `fp-travel_eval-results` | `scripts/collect_logs.sh` |
+| `agent_state.db`, `outbox.db` (SQLite-тести і fallback) | volume `fp-travel_agent-state` | `scripts/collect_logs.sh` |
+| Стан оркестратора і outbox у PostgreSQL | схеми `orchestrator`, `records` у `records-db` | `scripts/backup_postgres.sh` |
+
+Збір усього в локальну папку `logs/<UTC-мітка>/` (каталог git-ignored):
+
+```bash
+scripts/collect_logs.sh              # увесь доступний час контейнерних логів
+SINCE=2h scripts/collect_logs.sh     # лише за останні 2 години
+```
+
+У папці: `containers/<сервіс>.log` з мітками часу, `volumes/*.tar.gz` з журналами агентів і оцінок, `MANIFEST.txt` з кількістю рядків і розмірами. Скрипт монтує volume-и лише для читання і не перезапускає сервіси.
+
 ## 5. Результати
 
 Усі цифри з прогонів у контейнерах; файли в `artifacts/compose/`.
@@ -254,7 +273,7 @@ kiri compose -p fp-travel down -v      # видаляє томи: стан аг�
 - **RES-07** — checkpoints зберігають сирий ввід без шифрування.
 - **RES-13** — виправлено: повтор ризикового виклику в одній відповіді блокується без repeat-зупинки; оператор бачить один запит (тест і RT-04).
 
-**Події NATS (outbox).** Події `booking.*` і `verification.*` спершу записуються в SQLite (`event_outbox.py`), потім релей доставляє їх за порядком; повтор не губить подію. Відгуки в `feedback-service` переобробляє релей (`event_pending`, `quality_pending`). Межа: якщо збій станеться між публікацією і записом статусу, повтор створює нову подію з іншим `event_id`, і споживач може отримати дубль. Дедуплікація в `records` і `feedback` працює за `event_id`.
+**Події NATS (outbox).** Події `booking.*` і `verification.*` спершу записуються в PostgreSQL (`event_outbox.py`, таблиця `orchestrator.outbox`; SQLite — лише для тестів), потім релей доставляє їх за порядком; повтор не губить подію. Відгуки в `feedback-service` переобробляє релей (`event_pending`, `quality_pending`). Межа: якщо збій станеться між публікацією і записом статусу, повтор створює нову подію з іншим `event_id`, і споживач може отримати дубль. Дедуплікація в `records` і `feedback` працює за `event_id`.
 
 ---
 
@@ -264,6 +283,7 @@ kiri compose -p fp-travel down -v      # видаляє томи: стан аг�
 |---|---|
 | Верифікація детермінована, без крю CrewAI (ТЗ §5) | статуси оплати не мають залежати від недетермінованої моделі |
 | Gateway і сервіси на Rust (ТЗ §3, Q-10) | вимога ТЗ; Python-ядро зберігається |
+| `AsyncPostgresSaver` замість `SqliteSaver` | основне сховище стану — PostgreSQL за вимогою замовника; SQLite лишився для тестів (Q-19) |
 | `AsyncSqliteSaver` замість `SqliteSaver` | граф асинхронний (AD-09) |
 | `eval-runner` у профілі `jobs` | одноразовий job, не сервіс |
 | `tokenizers==0.22.1` | 1.0.0 несумісна з ONNX-ембедером ChromaDB |
@@ -282,6 +302,8 @@ kiri compose -p fp-travel down -v      # видаляє томи: стан аг�
 | [docs/CONTAINERS.md](docs/CONTAINERS.md) | K-VER-перевірки, результати в Kiri |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | запуск, TLS, диск, операції |
 | [docs/COVERAGE.md](docs/COVERAGE.md) | покриття вимог курсу |
+| [docs/QUESTIONS.md](docs/QUESTIONS.md) | відкриті питання, варіанти і рекомендації |
+| [docs/SERVICES.md](docs/SERVICES.md) | мова, технології і роль кожного сервісу |
 | [docs/ASSESSMENT.md](docs/ASSESSMENT.md) | оцінка готовності |
 | [docs/BONUS_TASKS.md](docs/BONUS_TASKS.md) | задачі бонусу BN2 (CrewAI і порівняння) |
 

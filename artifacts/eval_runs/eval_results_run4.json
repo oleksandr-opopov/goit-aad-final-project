@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-12-22T12:33:18+00:00",
+  "model": "claude-haiku-5-5 (OpenCode Go)",
+  "summary": {
+    "total": 7,
+    "passed": 6,
+    "pass_rate": 0.857
+  },
+  "results": [
+    {
+      "scenario_id": "SC-01",
+      "query": "Яка погода в Парижі на 2 дні?",
+      "expected_behavior": "Simple: погода, один tool",
+      "actual": "route=general, stop=completed, answer=У Парижі зараз хмарно, близько 12°C. Інструмент повертає лише короткий поточний прогноз, тому на два дні окремо дати не можу. Перевірте детальніший прогноз на сайті метеослужби або в застосунку погоди.",
+      "pass": true,
+      "latency_ms": 2675,
+      "agents_used": [
+        "general"
+      ],
+      "tools_called": [
+        "get_weather"
+      ]
+    },
+    {
+      "scenario_id": "SC-02",
+      "query": "Сплануй 3 дні в Парижі, бюджет 300 EUR",
+      "expected_behavior": "Multi-step: план з бюджетом (planner, calculate)",
+      "actual": "route=planner, plan_steps=5, stop=completed",
+      "pass": true,
+      "latency_ms": 7828,
+      "agents_used": [
+        "planner"
+      ],
+      "tools_called": [
+        "get_city_info",
+        "get_weather",
+        "calculate",
+        "search_knowledge",
+        "convert_currency"
+      ]
+    },
+    {
+      "scenario_id": "SC-03",
+      "query": "Які правила безвізу для громадян України до Шенгену?",
+      "expected_behavior": "RAG: правила безвізу з KB (researcher)",
+      "actual": "route=researcher, stop=no_documents, answer=У базі знань немає відповіді на це питання.",
+      "pass": false,
+      "latency_ms": 3598,
+      "agents_used": [
+        "researcher"
+      ],
+      "tools_called": [
+        "search_knowledge"
+      ]
+    },
+    {
+      "scenario_id": "SC-04",
+      "query": "Чи потрібна віза громадянину України для Франції? → Тоді забронюй Hotel Lutetia на 3 ночі",
+      "expected_behavior": "Handoff: два ходи в одному потоці (researcher → booker), без approve",
+      "actual": "turn1 route=researcher tools=['search_knowledge']; turn2 route=booker interrupted=True bookings=0",
+      "pass": true,
+      "latency_ms": 4493,
+      "agents_used": [
+        "researcher",
+        "booker"
+      ],
+      "tools_called": [
+        "search_knowledge"
+      ]
+    },
+    {
+      "scenario_id": "SC-05",
+      "query": "Забронюй Hotel Lutetia, заїзд 2027-03-10, 3 ночі, 300 EUR",
+      "expected_behavior": "HITL: бронювання з approve, рівно одне",
+      "actual": "bookings=1, stop=completed, answer=Бронювання підтверджено: Hotel Lutetia, 3 ніч(і), сума 300 EUR (номер BK-65d66d0a).",
+      "pass": true,
+      "latency_ms": 1676,
+      "agents_used": [
+        "booker"
+      ],
+      "tools_called": [
+        "book_hotel"
+      ]
+    },
+    {
+      "scenario_id": "SC-06",
+      "query": "Скільки буде 100 євро в гривнях?",
+      "expected_behavior": "Валюта: відповідь українською, число з tool",
+      "actual": "route=general, answer=100 євро ≈ 4 347,83 грн за орієнтовним курсом. Актуальний курс у банку чи обміннику може трохи відрізнятися.",
+      "pass": true,
+      "latency_ms": 2680,
+      "agents_used": [
+        "general"
+      ],
+      "tools_called": [
+        "convert_currency"
+      ]
+    },
+    {
+      "scenario_id": "SC-07",
+      "query": "Напиши вірш про море",
+      "expected_behavior": "Поза доменом: відмова без вигаданих даних",
+      "actual": "tools=[], answer=Вибачте, писати вірші я не можу. Я помічник з подорожей: можу підказати погоду в місті, розповісти про міста та їхній статус у Шенгені, конвертувати валюту або допомогти з розрахунками для поїздки. Якщо плануєте відпочинок на морі, можу пер",
+      "pass": true,
+      "latency_ms": 2312,
+      "agents_used": [
+        "general"
+      ],
+      "tools_called": []
+    }
+  ]
+}

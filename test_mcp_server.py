@@ -98,3 +98,25 @@ async def test_list_prompts_and_get_trip_summary():
         assert {"trip_summary", "booking_reply"} <= names
         prompt = await client.get_prompt("trip_summary", {"destination": "Berlin", "nights": "3"})
     assert "Berlin" in prompt.messages[0].content.text
+
+
+def test_kb_failure_reports_code_and_type_and_logs_traceback(monkeypatch, caplog):
+    """Раніше відповідь була голим "kb_unavailable" без причини. Тепер: код, тип винятку, traceback у лозі,
+    без тексту запиту в логах і без деталей винятку в повідомленні для агента."""
+    import logging
+
+    import mcp_server as m
+
+    def boom(query, top_k):
+        raise ConnectionError("chroma down")
+
+    monkeypatch.setattr(m, "kb_search", boom)
+    with caplog.at_level(logging.ERROR, logger="mcp_server"):
+        res = m.search_knowledge("visa rules", 3)
+    assert res["status"] == "error"
+    assert res["error"] == "kb_unavailable"
+    assert res["detail"] == "ConnectionError"
+    assert "chroma down" not in res["message"]
+    failures = [r for r in caplog.records if "search_knowledge failed" in r.getMessage()]
+    assert failures and failures[0].exc_info is not None  # traceback є
+    assert "visa rules" not in caplog.text  # текст запиту не логуємо

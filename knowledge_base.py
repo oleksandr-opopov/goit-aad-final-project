@@ -61,7 +61,16 @@ def get_collection() -> Any:
 
 
 def search(query: str, top_k: int) -> list[dict[str, Any]]:
-    """Повертає до top_k документів {doc_id, text, distance}, відсіяних за MAX_DISTANCE."""
-    res = get_collection().query(query_texts=[query], n_results=top_k)
+    """Повертає до top_k документів {doc_id, text, distance}, відсіяних за MAX_DISTANCE.
+
+    Після рестарту ChromaDB закешована колекція процесу стає недійсною (SC-03, Q-28): запит падає.
+    Тоді скидаємо кеш і повторюємо один раз з новою колекцією.
+    """
+    global _collection
+    try:
+        res = get_collection().query(query_texts=[query], n_results=top_k)
+    except Exception:
+        _collection = None
+        res = get_collection().query(query_texts=[query], n_results=top_k)
     return [{"doc_id": i, "text": t, "distance": round(d, 4)}
             for i, t, d in zip(res["ids"][0], res["documents"][0], res["distances"][0]) if d <= MAX_DISTANCE]

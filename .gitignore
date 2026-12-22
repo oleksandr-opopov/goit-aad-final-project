@@ -38,3 +38,4 @@ certs/
 # звіти сканування образів (K-VER-12): локальні, великі, не комітимо
 artifacts/scan/
 .venv-crewai/
+logs/

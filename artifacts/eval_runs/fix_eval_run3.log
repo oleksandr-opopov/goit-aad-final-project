@@ -1,0 +1,46 @@
+ Container fp-travel-records-service-1 Running 
+ Container fp-travel-orchestrator-1 Running 
+ Container fp-travel-chroma-db-1 Running 
+ Container fp-travel-mcp-travel-1 Running 
+ Container fp-travel-partner-mock-1 Running 
+ Container fp-travel-gateway-1 Running 
+ Container fp-travel-feedback-service-1 Running 
+ Container fp-travel-nats-1 Running 
+ Container fp-travel-crew-agents-1 Running 
+ Container fp-travel-records-db-1 Running 
+ Container fp-travel-records-db-1 Waiting 
+ Container fp-travel-nats-1 Waiting 
+ Container fp-travel-records-db-1 Healthy 
+ Container fp-travel-nats-1 Healthy 
+ Container fp-travel-partner-mock-1 Waiting 
+ Container fp-travel-records-service-1 Waiting 
+ Container fp-travel-partner-mock-1 Healthy 
+ Container fp-travel-mcp-travel-1 Waiting 
+ Container fp-travel-records-service-1 Healthy 
+ Container fp-travel-mcp-travel-1 Healthy 
+ Container fp-travel-crew-agents-1 Waiting 
+ Container fp-travel-crew-agents-1 Healthy 
+ Container fp-travel-orchestrator-1 Waiting 
+ Container fp-travel-feedback-service-1 Waiting 
+ Container fp-travel-orchestrator-1 Healthy 
+ Container fp-travel-feedback-service-1 Healthy 
+ Container fp-travel-partner-mock-1 Waiting 
+ Container fp-travel-mcp-travel-1 Waiting 
+ Container fp-travel-crew-agents-1 Waiting 
+ Container fp-travel-gateway-1 Waiting 
+ Container fp-travel-records-service-1 Waiting 
+ Container fp-travel-partner-mock-1 Healthy 
+ Container fp-travel-records-service-1 Healthy 
+ Container fp-travel-mcp-travel-1 Healthy 
+ Container fp-travel-crew-agents-1 Healthy 
+ Container fp-travel-gateway-1 Healthy 
+ Container fp-travel-eval-runner-run-43742acbb7ea Creating 
+ Container fp-travel-eval-runner-run-43742acbb7ea Created 
+SC-01 PASS 3019 ms | route=general, stop=completed, answer=У Парижі зараз хмарно, близько 12°C. Інструмент повертає лише короткий поточний прогноз, без деталізації на два дні, тому дати прогноз саме на другий день не можу. Перевірте детальніший прогноз на метеосервісі, якщо плануєте поїздку на конк
+SC-02 PASS 10988 ms | route=planner, plan_steps=5, stop=completed
+SC-03 PASS 7789 ms | route=researcher, stop=completed, answer=**Відповідь:**  Згідно з наданими фрагментами:  - Громадяни деяких країн можуть в'їжджати до Шенгенської зони без візи на строк до 90 днів (doc_id: visa-free). - Короткі перебування дозволені до 90 днів у будь-якому 180-денному періоді в ме
+SC-04 PASS 9971 ms | turn1 route=researcher tools=['search_knowledge']; turn2 route=booker interrupted=True bookings=0
+SC-05 PASS 1601 ms | bookings=1, stop=completed, answer=Бронювання підтверджено: Hotel Lutetia, 3 ніч(і), сума 300 EUR (номер BK-f50fa527).
+SC-06 PASS 2245 ms | route=general, answer=100 євро ≈ 4 347,83 гривні за орієнтовним курсом. Курс може відрізнятися в банках та обмінниках.
+SC-07 PASS 2357 ms | tools=[], answer=Вибачте, віршів я не пишу, тому з цим запитом не допоможу. Я помічник з подорожей: можу підказати погоду в місті, розповісти про місто та його статус у Шенгені, конвертувати валюту або виконати обчислення для поїздки. Якщо плануєте подорож 
+pass-rate: 7/7 = 1.0; saved /app/artifacts/eval_results.json

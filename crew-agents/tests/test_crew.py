@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app import RUNTIME, app  # noqa: E402
-from crew_researcher import NO_DATA, researcher_crew  # noqa: E402
+from crew_researcher import NO_DATA, researcher_crew, to_english_query  # noqa: E402
 
 TOKEN = "test-token"
 ACTION = 'Thought: need documents\nAction: search_knowledge\nAction Input: {"query": "insurance schengen"}'
@@ -23,9 +23,11 @@ class ScriptedLLM(BaseLLM):
     def __init__(self, responses: list[str]) -> None:
         super().__init__(model="scripted")
         self._responses = list(responses)
+        self.seen: list = []  # усі повідомлення, які отримала модель (для перевірки промптів)
 
     def call(self, messages, tools=None, callbacks=None, available_functions=None,
              from_task=None, from_agent=None, response_model=None):
+        self.seen.append(messages)
         return self._responses.pop(0)
 
     def supports_function_calling(self) -> bool:
@@ -42,6 +44,7 @@ def _search_empty(query, top_k):
 
 def test_retriever_calls_tool_and_verifier_answers_with_sources():
     llm = ScriptedLLM([
+        "Insurance for Schengen",  # переклад запиту (SC-03, Q-28)
         ACTION,
         "Thought: enough\nFinal Answer: знайдено страховку",
         "Final Answer: Так, для Шенгену потрібна страховка на 30 000 EUR (insurance).",
@@ -52,8 +55,28 @@ def test_retriever_calls_tool_and_verifier_answers_with_sources():
     assert result["tools_called"] == ["search_knowledge"]
 
 
+def test_cyrillic_question_is_translated_before_retrieval():
+    """SC-03 (Q-28): Retriever отримує англійський запит у промпті, а не український текст."""
+    llm = ScriptedLLM([
+        "Visa-free rules for Ukrainian citizens",
+        ACTION,
+        "Thought: enough\nFinal Answer: ок",
+        "Final Answer: Так (insurance).",
+    ])
+    researcher_crew("Які правила безвізу для громадян України до Шенгену?", llm, _search_ok)
+    assert "Visa-free rules for Ukrainian citizens" in str(llm.seen[1])  # промпт задачі пошуку
+    assert "Які правила безвізу" not in str(llm.seen[1])
+
+
+def test_english_question_is_not_sent_to_translation():
+    llm = ScriptedLLM([])  # жодної відповіді: виклик LLM для перекладу зірвав би тест
+    assert to_english_query("Visa rules for Schengen?", llm) == "Visa rules for Schengen?"
+    assert llm.seen == []
+
+
 def test_no_documents_yields_no_data_marker():
     llm = ScriptedLLM([
+        "Weather on Mars",  # переклад запиту
         ACTION,
         "Thought: nothing\nFinal Answer: документів немає",
         f"Final Answer: {NO_DATA}",
@@ -68,6 +91,7 @@ def client(monkeypatch):
     monkeypatch.setenv("SERVICE_TOKEN", TOKEN)
     RUNTIME["search_fn"] = _search_ok
     RUNTIME["llm_factory"] = lambda: ScriptedLLM([
+        "Schengen insurance",  # переклад запиту «Шенген страховка»
         ACTION,
         "Thought: enough\nFinal Answer: ок",
         "Final Answer: Так, страховка потрібна (insurance).",

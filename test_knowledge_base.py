@@ -40,3 +40,26 @@ def test_chroma_url_selects_http_client(monkeypatch):
     monkeypatch.setattr(chromadb, "HttpClient", lambda host, port: seen.update(host=host, port=port) or "client")
     assert kb._client() == "client"
     assert seen == {"host": "chroma-db", "port": 8000}
+
+
+def test_search_recovers_after_chroma_restart(monkeypatch):
+    """Q-28: закешована колекція з попереднього процесу ChromaDB падає; search бере свіжу і повертає документ."""
+    class Stale:
+        def query(self, **kwargs):
+            raise RuntimeError("collection is gone after chroma restart")
+
+    class Fresh:
+        def query(self, **kwargs):
+            return {"ids": [["visa-free"]], "documents": [["Citizens ... 90 days"]], "distances": [[0.3]]}
+
+    cols = iter([Fresh()])  # Stale уже в кеші; після скидання створюється Fresh
+
+    class FakeClient:
+        def get_or_create_collection(self, *args, **kwargs):
+            return next(cols)
+
+    monkeypatch.setattr(kb, "_client", lambda: FakeClient())
+    monkeypatch.setattr(kb, "ingest", lambda collection: 0)
+    monkeypatch.setattr(kb, "_collection", Stale())  # кеш від старого процесу
+    hits = kb.search("visa-free rules", top_k=3)
+    assert [h["doc_id"] for h in hits] == ["visa-free"]
