@@ -374,3 +374,17 @@ Podman VM не перестворювалась, образи не видаля�
 2. **Збільшити диск VM**: `podman machine set --disk-size <GiB>`. Команда вимагає зупинити машину, а вона зараз запущена.
 
 Команда `podman system df` теж не працює: `can't stat lower layer` у шарі контейнера. Це ознака неконсистентного сховища, його варто розглянути окремо.
+
+## 22. K-VER-13: `up` на Podman (2026-12-22, виконано)
+
+Стек `fp-travel` піднято в Podman (`podman-machine-applehv`), Kiri не зупинявся. Gateway опубліковано на `127.0.0.1:18000` через override поза репозиторієм; `compose.yaml` не змінювався.
+
+- Збірка: усі образи стека зібрано в Podman. Після перезапуску VM помилки XFS зникли; збірку `mcp-travel`, `crew-agents`, `orchestrator`, `eval-runner` повторено з `--no-cache` (кешований шар numpy було пошкоджено під час нестачі місця).
+- Healthcheck: 9 сервісів з healthcheck — `healthy`; `chroma-db` healthcheck у compose не задано.
+- SC-01…SC-07: **7/7** (`artifacts/compose/podman_eval_results.json`).
+- W5b, один прогін: **7/7** (`artifacts/compose/podman_eval_w5b.json`).
+- Перший SC-прогін упав на `CERTIFICATE_VERIFY_FAILED`: VPN був увімкнений, і провайдер `opencode.ai` відповідав через перехоплюючий проксі. Прогін із експортованим CA (`OPENCODE_CA_BUNDLE`) пройшов перевірку з hostname. Після вимкнення VPN стандартна перевірка TLS проходить, тому CA-монтування прибрано. TLS-перевірку ніде не вимикали.
+
+**Межі.** Одна ітерація SC і W5b, без повторів; red-team у Podman не запускався. Образи `postgres:16-alpine` і `redis` видалені раніше вручну, compose завантажив їх знову з реєстру.
+
+**Диск.** VM Podman розширено з 23 до 40 ГБ, файлову систему XFS розширено; `/sysroot` повернуто в режим лише для читання після перезапуску VM.
