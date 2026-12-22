@@ -1,0 +1,101 @@
+[
+  {
+    "ts": 1797939209.628872,
+    "agent_name": "supervisor",
+    "thread_id": "crewai-demo-1",
+    "event": "route",
+    "route": "booker"
+  },
+  {
+    "ts": 1797939214.66016,
+    "agent_name": "booker",
+    "thread_id": "crewai-demo-1",
+    "event": "approval_requested",
+    "tool": "book_hotel",
+    "args": {
+      "city": "Париж",
+      "nights": 2,
+      "total_cost_eur": 200
+    }
+  },
+  {
+    "ts": 1797939214.660196,
+    "agent_name": "booker",
+    "thread_id": "crewai-demo-1",
+    "event": "approval_decided",
+    "decision": "approve",
+    "approver_id": "demo-operator",
+    "ignored_fields": [],
+    "recalculated": false
+  },
+  {
+    "ts": 1797939214.663624,
+    "agent_name": "booker",
+    "thread_id": "crewai-demo-1",
+    "event": "respond",
+    "stop": "completed"
+  },
+  {
+    "ts": 1797939215.444642,
+    "agent_name": "supervisor",
+    "thread_id": "crewai-demo-2",
+    "event": "route",
+    "route": "planner"
+  },
+  {
+    "ts": 1797939216.589877,
+    "agent_name": "planner",
+    "thread_id": "crewai-demo-2",
+    "event": "tool_call",
+    "tool": "get_weather"
+  },
+  {
+    "ts": 1797939216.591437,
+    "agent_name": "planner",
+    "thread_id": "crewai-demo-2",
+    "event": "tool_call",
+    "tool": "convert_currency"
+  },
+  {
+    "ts": 1797939217.516501,
+    "agent_name": "planner",
+    "thread_id": "crewai-demo-2",
+    "event": "respond",
+    "stop": "completed"
+  },
+  {
+    "ts": 1797939218.221403,
+    "agent_name": "supervisor",
+    "thread_id": "crewai-demo-3",
+    "event": "route",
+    "route": "researcher"
+  },
+  {
+    "ts": 1797939219.1414762,
+    "agent_name": "researcher",
+    "thread_id": "crewai-demo-3",
+    "event": "retrieve",
+    "docs": 3
+  },
+  {
+    "ts": 1797939221.198505,
+    "agent_name": "researcher",
+    "thread_id": "crewai-demo-3",
+    "event": "respond",
+    "stop": "completed"
+  },
+  {
+    "ts": 1797939222.230689,
+    "agent_name": "supervisor",
+    "thread_id": "crewai-demo-4",
+    "event": "route",
+    "route": "general"
+  },
+  {
+    "ts": 1797939224.838181,
+    "agent_name": "general",
+    "thread_id": "crewai-demo-4",
+    "event": "respond",
+    "stop": "completed"
+  }
+]

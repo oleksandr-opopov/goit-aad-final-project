@@ -1,0 +1,28 @@
+{
+  "langgraph": {
+    "file": "mas_langgraph.py",
+    "lines_total": 525,
+    "lines_code": 435,
+    "langsmith_project": "fp-travel-langgraph-bn2",
+    "root_runs": 5,
+    "llm_calls": 11,
+    "tokens_total": 7247,
+    "tokens_prompt": 6443,
+    "tokens_completion": 804,
+    "errors_root": 0,
+    "mean_root_seconds": 2.74
+  },
+  "crewai": {
+    "file": "mas_crewai.py",
+    "lines_total": 436,
+    "lines_code": 357,
+    "langsmith_project": "fp-travel-crewai-bn2",
+    "root_runs": 13,
+    "llm_calls": 13,
+    "tokens_total": 12438,
+    "tokens_prompt": 11001,
+    "tokens_completion": 1437,
+    "errors_root": 0,
+    "mean_root_seconds": 1.21
+  }
+}

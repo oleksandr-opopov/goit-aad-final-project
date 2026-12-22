@@ -17,8 +17,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import ToolMessage
-from langgraph.types import interrupt
 
 from guardrails import mask_value
 
@@ -106,6 +104,10 @@ def decide(call: dict[str, Any], answer: Any, thread_id: str = "") -> tuple[dict
 
 def approval_gate(state: dict[str, Any]) -> dict[str, Any]:
     """Вузол LangGraph: зупиняє граф через interrupt() і застосовує рішення оператора."""
+    # імпорт тут: чиста частина модуля (decide, priced_args) не потребує LangGraph і працює в BN2 (CrewAI)
+    from langchain_core.messages import ToolMessage
+    from langgraph.types import interrupt
+
     call = state["pending_approval"]
     answer = interrupt(interrupt_payload(call, state.get("thread_id", "")))
     approved_call, entry = decide(call, answer, state.get("thread_id", ""))

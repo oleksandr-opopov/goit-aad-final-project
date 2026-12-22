@@ -25,7 +25,7 @@
 | W3 Guardrails + HITL | 4 guardrails, approval gate, PII у траєкторії | `guardrails.py`, `hitl.py`, сценарії approve/reject/edit | 2.9 | self-tests pass; 3 HITL-сценарії; SECURITY §4–6 оновлено |
 | W4 Оцінка і захист | observability, evals, red-team, OWASP | `observability.py`, `evals.py`, `red_team.py`, JSON-звіти, матриця OWASP | 2.9 | ≥5 evals і ≥5 red-team з pass-rate; OPERATIONS і SECURITY оновлено |
 | W5 Мікросервіси + compose | gateway (Rust), orchestrator, MCP, crew-agents у контейнерах; один `compose.yaml` | `<назва>/`, `compose.yaml`, smoke, crash-resume, K-VER | 3.2 | ◐ 2026-12-22: 4 сервіси healthy у Kiri; smoke 200; crash-resume ✅; K-VER-01…11, 13–15 ✅, K-VER-12 ✗ (мережа). Не входить: records/feedback/partner-mock/NATS/chroma/eval-runner (TASKS, примітка W5) |
-| W6 Фінал | README, pin залежностей, пакування, перевірка | `README.md`, `requirements.txt`, zip `HW3_<Прізвище>.zip`, COVERAGE §5 | 1.0 | чеклист REQUIREMENTS зелений; production-чек-лист виконано або пояснено |
+| W6 Фінал | README, pin залежностей, пакування, перевірка | `README.md`, `requirements.txt`, zip `HW3_Popov.zip`, COVERAGE §5 | 1.0 | чеклист REQUIREMENTS зелений; production-чек-лист виконано або пояснено |
 | W7 Етап B: бонус (опційно; Q-09) | повний CrewAI-варіант і порівняння | `mas_crewai.py`, таблиця, аналіз | 2.5 | BN2.1 і BN2.2 виконано |
 
 ## 3. Залежності

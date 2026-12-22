@@ -1,0 +1,11 @@
+# BN2: окреме середовище для mas_crewai.py (CrewAI конфліктує з aiosqlite і python-dotenv кореня).
+# Створення: uv venv .venv-crewai --python 3.13 && uv pip install --python .venv-crewai -r requirements-bn2.txt
+crewai==1.15.54
+mcp==1.30.0
+pydantic==2.14.4
+anyio==4.9.0
+langsmith==0.18.2
+pytest==8.4.1
+langchain-core==1.9.6
+chromadb==1.5.9
+tokenizers==0.22.1
