@@ -145,3 +145,22 @@ pub async fn apply(pool: &PgPool, subject: &str, env: &Envelope) -> ApplyResult 
     tx.commit().await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::str_field;
+
+    #[test]
+    fn str_field_returns_value_and_names_missing_key() {
+        let d = serde_json::json!({"city": "Paris"});
+        assert_eq!(str_field(&d, "city").unwrap(), "Paris");
+        let err = str_field(&d, "booking_id").unwrap_err().to_string();
+        assert!(err.contains("booking_id"), "помилка має називати поле: {err}");
+    }
+
+    #[test]
+    fn str_field_rejects_non_string_value() {
+        let d = serde_json::json!({"nights": 2});
+        assert!(str_field(&d, "nights").is_err());
+    }
+}
