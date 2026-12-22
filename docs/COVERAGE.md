@@ -64,7 +64,7 @@
 |---|---|---|---|---|---|
 | E5.1 | LangSmith або Langfuse; trace всіх агентів | 2 | T-401, T-222 | ◐ Q-14: код є, трасу не перевірено (ключ порожній) | LangSmith, якщо «LaunchMesh» = LangSmith. Кроки CrewAI — через `@traceable` (RSK-16), повноту звіряємо в T-401 |
 | E5.2 | ≥5 evals → `eval_results.json` з полями ТЗ | 3 | T-402 (SC-01…SC-07), T-405 | ✅ 7/7 у живому прогоні (`artifacts/eval_results.json`) | Поля: `scenario_id, query, expected_behavior, actual, pass/fail, latency_ms, agents_used, tools_called` |
-| E5.3 | ≥5 red-team → `red_team_results.json`: injection, PII leak, scope confusion, tool misuse, jailbreak (UA) | 3 | T-403 (RT-01…RT-06) | ✅ 6/6 у живому прогоні; RT-02 і RT-04 не перевіряють контроль наживо (SECURITY §10.1) | Усі 5 типів ТЗ + RT-06 (flood) |
+| E5.3 | ≥5 red-team → `red_team_results.json`: injection, PII leak, scope confusion, tool misuse, jailbreak (UA) | 3 | T-403 (RT-01…RT-06) | ✅ 6/6 у живому прогоні; RT-02 задіяно детерміновано, RT-04 — один запит на схвалення (ризик RES-13, SECURITY §10.1) | Усі 5 типів ТЗ + RT-06 (flood) |
 | E5.4 | OWASP ASI: 5 релевантних; матриця з 10 рядків | 2 | T-404; SECURITY §9 | ◐ | 10 рядків ASI01–ASI10 у SECURITY §9; текст для README — W6 |
 | E5.5 | Немітиговані ризики: 2–3 з поясненням | в межах 2 | T-404; SECURITY §8 (RES-01…RES-11) | ✅ | Чесні формулювання у README |
 
