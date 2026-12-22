@@ -16,7 +16,7 @@
 | Перейменування | Префікс `hw3` → `fp`: compose `fp-travel`, образи `fp-*:dev`, крейт `fp-shared`, БД `fp`, LangSmith `fp-travel-mas` | ✅ код і конфіги очищені; Rust-крейти збираються з `--locked` | `git show 3186a5f` |
 | `shared/` (Rust) | Конверт події, JetStream-шина, Bearer | ✅ 2 тести | `cargo test` |
 | `partner-mock/` (Rust) | Idempotent бронювання, події оплати, стани замовлення/кроків/відстеження | ✅ 5 тестів; ✅ у Kiri | `cargo test`, S2 |
-| `records-service/` (Rust) | Споживачі TRAVEL/QUALITY, дедуплікація, dead-letter, GET бронювання | ✅ у Kiri (бронювання, платежі, верифікація); юніт-тестів немає | S2, `records.payments` |
+| `records-service/` (Rust) | Споживачі TRAVEL/QUALITY, дедуплікація, dead-letter, GET бронювання | ✅ у Kiri (бронювання, платежі, верифікація); ✅ інтеграційний тест ідемпотентності проти PostgreSQL | S2, `records.payments`, `tests/apply.rs` |
 | `feedback-service/` (Rust) | Відгук, `quality_pending`, оцінка через crew | ✅ 1 тест; ✅ у Kiri (оцінка 5) | S4 |
 | `crew-agents` | `/internal/v1/crew/quality` (analyst + arbiter, JSON, 503 без вигадування) | ✅ 5 тестів (на момент запуску); ✅ у Kiri | S4 |
 | `gateway` | `POST /v1/feedback` (X-API-Key, input guard, PII) | ✅ 17 тестів (9 unit + 8 integration); ✅ у Kiri | S4, інʼєкція → 422 |
@@ -45,12 +45,12 @@
 
 | Набір | Результат | Примітка |
 |---|---|---|
-| Корінь (`pytest`) | 106 passed | включає 4 нових тести booking-інтеграцій |
+| Корінь (`pytest`) | 109 passed | 4 тести booking-інтеграцій, 3 тести вибору цілі оцінок |
 | `shared` (Rust) | 2 passed | |
 | `gateway` (Rust) | 17 passed | 9 unit + 8 integration |
 | `partner-mock` (Rust) | 5 passed | |
 | `feedback-service` (Rust) | 1 passed | |
-| `records-service` (Rust) | 0 юніт-тестів | перевірено лише наживо (S2) |
+| `records-service` (Rust) | 1 інтеграційний (`--ignored`, потрібна PostgreSQL) | повтор події не змінює БД; пройдено проти PostgreSQL 16 |
 | `crew-agents` (Python) | 13 passed (останній запуск до видалення venv) | venv `crew-agents/.venv` видалено за дозволом; для повторного запуску потрібно відновити venv через `uv` |
 
 ## 4. Коміти (локально, без push)
@@ -69,7 +69,7 @@
 - Верифікація в orchestrator детермінована, без крю CrewAI (TZ §5).
 - `approval_log`, trips і trajectories не переносяться в records.
 - Gateway і Rust-сервіси: базовий образ `rust:1.100-slim` замість bookworm (glibc).
-- ChromaDB і `eval-runner` не входять у W5b (див. §6).
+- ChromaDB не входить у W5b (див. §6). `eval-runner` додано пізніше (K-12, див. CONTAINERS §14).
 - Імена префіксів: `fp` замість `hw3`. Слово «HW3» у назві роботи, README і `HW3_<Прізвище>.zip` лишилось, бо це назва, а не префікс.
 
 ## 6. Залишилось
@@ -81,7 +81,7 @@
 4. Розбір 1046 знахідок скану gateway: які пакети оновлювати (K-VER-12).
 
 **Відкладено (за рішенням у TASKS W5b):**
-5. `eval-runner` (T-508, профіль `jobs`): `evals.py` піднімає crew локальними процесами, у контейнері не працюватиме.
+5. ~~`eval-runner` (T-508)~~ — зроблено (K-12, профіль `jobs`). SC 7/7, RT 5/6 (RT-04 — RES-13), W5b-eval 7/7 у двох з трьох прогонів. Один прогін упав на S2.1: LLM не викликав `book_hotel` (CONTAINERS §14).
 6. ChromaDB (T-105, T-521): RAG поки в пам'яті.
 7. K-VER-13 на Podman: `up` не виконано. Podman VM не створювати і образи не видаляти без окремого дозволу.
 
@@ -89,7 +89,7 @@
 8. Немає outbox: якщо NATS недоступний під час бронювання, `booking.*` може не дійти до records. Записано як обмеження, не як виконане.
 9. LangSmith: проєкт змінено на `fp-travel-mas`. Перевірка трасування (Q-14) ще не виконана.
 10. `crew-agents` тести: потрібен відновлений venv.
-11. records-service: немає юніт-тестів, лише наживо.
+11. records-service: інтеграційний тест є, але його запускають вручну з `--ignored` і БД; у CI не виконується.
 
 **Документація, яку треба оновити:**
 12. `docs/COVERAGE.md` і `docs/PLAN.md`: статуси W5b не відображено (SECURITY §11 теж потребує W5b-доказів).

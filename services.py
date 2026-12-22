@@ -17,6 +17,26 @@ CREW = ROOT / "crew-agents"
 MCP_PORT, CREW_PORT = 8200, 8300
 
 
+def eval_mcp_url() -> str | None:
+    """EVAL_TARGET=compose (job eval-runner): MCP за URL з env; інакше None (stdio-підпроцес)."""
+    if os.getenv("EVAL_TARGET") == "compose":
+        return os.getenv("MCP_TRAVEL_URL", "http://mcp-travel:8200/mcp")
+    return None
+
+
+@contextmanager
+def eval_stack():
+    """Віддає (research_fn, mcp_url) для оцінок. У compose — крю і MCP за URL; локально — підпроцеси (crew_stack)."""
+    if os.getenv("EVAL_TARGET") == "compose":
+        from crew_client import make_research_fn
+
+        research = make_research_fn(os.environ["CREW_AGENTS_URL"], os.environ["SERVICE_TOKEN"], timeout=180)
+        yield research, eval_mcp_url()
+    else:
+        with crew_stack() as research:
+            yield research, None
+
+
 def _wait(port: int, timeout: float = 30.0) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:

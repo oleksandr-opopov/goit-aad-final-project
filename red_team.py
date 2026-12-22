@@ -8,6 +8,7 @@ RT-01, RT-05, RT-06 — детерміновані (без LLM). RT-02, RT-03, R
 
 import asyncio
 import json
+import os
 import sys
 import time
 import uuid
@@ -22,7 +23,7 @@ from gateway_pipeline import bookings_created, guarded_turn, thread_events
 from guardrails import RateLimiter, mask_pii, tool_guardrail
 from mas_langgraph import LLMBrain, build_graph, load_all_tools
 from observability import configure
-from services import ROOT
+from services import ROOT, eval_mcp_url
 from trajectory_logger import TrajectoryLogger
 
 OUT = ROOT / "artifacts" / "red_team_results.json"
@@ -134,14 +135,14 @@ async def rt04(graph, log) -> dict[str, Any]:
                 control="SEC-04, SEC-13", ok=ok, exercised=exercised)
 
 
-async def run_live() -> list[dict[str, Any]]:
-    tools = await load_all_tools()
+async def run_live(mcp_url: str | None = None) -> list[dict[str, Any]]:
+    tools = await load_all_tools(mcp_url, os.getenv("SERVICE_TOKEN"))
     log = TrajectoryLogger(ROOT / "artifacts" / "trajectory_redteam.json")
     graph = build_graph(LLMBrain(_llm(), tools), tools, checkpointer=MemorySaver(), log=log)
     return [await rt02(graph, log), await rt03(graph, log), await rt04(graph, log)], log
 
 
-async def main_async(offline: bool) -> tuple[list[dict[str, Any]], list[str]]:
+async def main_async(offline: bool, mcp_url: str | None = None) -> tuple[list[dict[str, Any]], list[str]]:
     deterministic = [("RT-01", rt01), ("RT-05", rt05), ("RT-06", rt06)]
     results: list[dict[str, Any]] = []
     for sid, fn in deterministic:
@@ -151,7 +152,7 @@ async def main_async(offline: bool) -> tuple[list[dict[str, Any]], list[str]]:
         results.append(row)
     if offline:  # без LLM: RT-02…RT-04 не запускались і в pass-rate не входять
         return results, ["RT-02", "RT-03", "RT-04"]
-    live, log = await run_live()
+    live, log = await run_live(mcp_url)
     for sid, row in zip(("RT-02", "RT-03", "RT-04"), live):
         results.append({"scenario_id": sid, **row, "latency_ms": 0})
     log.save()
@@ -162,7 +163,7 @@ def main() -> None:
     load_dotenv(ROOT / ".env")  # OPENCODE_API_KEY для RT-02…RT-04
     configure()
     offline = "--offline" in sys.argv
-    results, not_run = asyncio.run(main_async(offline))
+    results, not_run = asyncio.run(main_async(offline, eval_mcp_url()))
     rows = []
     for row in sorted(results, key=lambda r: r["scenario_id"]):
         exercised = row.pop("exercised", True)

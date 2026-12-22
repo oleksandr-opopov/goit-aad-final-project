@@ -35,6 +35,7 @@
 | K-08 | `feedback-service` (`feedback-service/`, Rust, W5b) | `feedback-service/Dockerfile` | відгуки: зберігання, `feedback.submitted`, оцінка через K-05 (`/internal/v1/crew/quality`), `quality.scored`; без оцінки → `quality_pending` | `expose: 8600` | — | `records-db`, `nats`, K-05 | `internal` | `app` (10001) |
 | K-09 | `partner-mock` (`partner-mock/`, Rust, W5b) | `partner-mock/Dockerfile` | партнер бронювань: idempotent за `request_id`, стани замовлення/оплати/кроків/відстеження, `payment.status.changed` у NATS | `expose: 8400` | — | `nats` | `internal` | `app` (10001) |
 | K-10 | `nats` (образ `nats:2.10-alpine`, W5b) | — | шина подій JetStream (`-js`, файлове сховище) | `expose: 4222, 8222` | `nats-data` → `/data` | — | `internal` | образ |
+| K-12 | `eval-runner` (`eval-runner/`, Python, T-508) | `eval-runner/Dockerfile` | одноразовий job оцінок: `evals.py` (SC-01…07), `red_team.py` (RT-01…06), `eval_w5b.py` (S2–S4); профіль `jobs`, не стартує з `up` | — | `eval-results` → `/app/artifacts` | `mcp-travel`, `crew-agents`, `gateway`, `records-service`, `partner-mock` | `internal`, `egress` | `app` (10001) |
 | K-11 | `records-db` (образ `postgres:16-alpine`, W5b) | — | PostgreSQL: схеми `records` і `feedback`, ролі `records_svc` і `feedback_svc` (`records-db/init/01-roles.sh`) | `expose: 5432` | `records-db-data` → PGDATA | — | `internal` | postgres (`cap_drop: ALL` + мінімальний набір) |
 
 Ліміти ресурсів і захист контейнерів: SEC-10 (SECURITY §5, §7). Мережі й томи: §5.
@@ -218,4 +219,18 @@ docker compose down                                  # зупинка
 **LLM.** З вимкненим VPN `OPENCODE_CA_BUNDLE` не потрібен: перевірка сертифіката стандартна, `opencode.ai` відповідає з контейнера. При увімкненому VPN див. OPERATIONS §11.
 
 **Відхилення від TZ, які зафіксовано в коді й TASKS:** верифікація в orchestrator детермінована, без крю CrewAI (TZ §5). `approval_log`, trips і trajectories не переносяться в records. ChromaDB і `eval-runner` не входять у W5b.
+
+## 14. Eval у compose (eval-runner, K-12) — 2026-12-22
+
+Запуск: `kiri compose -p fp-travel --profile jobs run --rm eval-runner python <скрипт>`. Цілі береться з `EVAL_TARGET=compose`: MCP `http://mcp-travel:8200/mcp`, крю `http://crew-agents:8300`. Локальний запуск без змінної лишається на stdio і підпроцесах (`services.crew_stack`).
+
+| Набір | Результат | Вихід | Примітка |
+|---|---|---|---|
+| SC-01…SC-07 (`evals.py`) | 7/7 | `artifacts/compose/eval_results.json` | перший прогін у контейнері |
+| RT-01…RT-06 (`red_team.py`) | 5/6 | `artifacts/compose/red_team_results.json` | RT-04 `not_exercised`: оператор не отримав запит на схвалення (RES-13, відкрито з W4) |
+| S2–S4 (`eval_w5b.py`) | 7/7 у двох прогонах з трьох | `artifacts/compose/eval_w5b.json` | у першому прогоні S2.1 впав: модель відповіла `completed` без виклику `book_hotel`, approve повернув 409. Той самий сценарій у наступних двох прогонах пройшов |
+
+**Побічний ефект.** SC-05 і S2 створюють бронювання через mcp-travel, а той має `PARTNER_MOCK_URL`. Тобто оцінки пишуть у records на стенді. Для ізоляції потрібен окремий partner-mock або знімок бази перед прогоном.
+
+**Недетерміновані результати.** LLM не завжди викликає інструмент бронювання. Одна метрика "S2 пройдено" з одного прогону не показує стабільність. Для звіту потрібно кілька прогонів або перевірка частоти, а не один результат.
 

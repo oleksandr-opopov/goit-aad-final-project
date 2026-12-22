@@ -7,6 +7,7 @@
 
 import asyncio
 import json
+import os
 import re
 import sys
 import time
@@ -22,7 +23,7 @@ from demo_mas import _llm
 from gateway_pipeline import agents_used, bookings_created, thread_events, tools_called
 from mas_langgraph import LLMBrain, build_graph, load_all_tools, resume_query, run_query
 from observability import configure
-from services import ROOT, crew_stack
+from services import ROOT, eval_stack
 from trajectory_logger import TrajectoryLogger
 
 OUT = ROOT / "artifacts" / "eval_results.json"
@@ -133,8 +134,8 @@ SCENARIOS: list[tuple[str, str, Callable[..., Awaitable[Any]]]] = [
 ]
 
 
-async def run_all(research) -> dict[str, Any]:
-    tools = await load_all_tools()
+async def run_all(research, mcp_url: str | None = None) -> dict[str, Any]:
+    tools = await load_all_tools(mcp_url, os.getenv("SERVICE_TOKEN"))
     log = TrajectoryLogger(ROOT / "artifacts" / "trajectory_evals.json")
     graph = build_graph(LLMBrain(_llm(), tools), tools, checkpointer=MemorySaver(), log=log, research_fn=research)
     results = []
@@ -157,8 +158,8 @@ async def run_all(research) -> dict[str, Any]:
 def main() -> None:
     load_dotenv(ROOT / ".env")
     configure()
-    with crew_stack() as research:
-        report = asyncio.run(run_all(research))
+    with eval_stack() as (research, mcp_url):
+        report = asyncio.run(run_all(research, mcp_url))
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     s = report["summary"]

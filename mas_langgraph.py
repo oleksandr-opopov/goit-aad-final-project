@@ -498,9 +498,18 @@ async def load_mcp_tools(command: str = "python", args: tuple[str, ...] = ("mcp_
     return await client.get_tools()
 
 
-async def load_all_tools() -> list[Any]:
-    """Усі tools графа: MCP (B3) і локальний calculate (DOMAIN §63). Єдина точка збирання для всіх запусків."""
+async def load_all_tools(mcp_url: str | None = None, token: str | None = None) -> list[Any]:
+    """Усі tools графа: MCP (B3) і локальний calculate (DOMAIN §63). Єдина точка збирання для всіх запусків.
+
+    mcp_url задано (compose, job eval-runner) — MCP по HTTP з Bearer, як у orchestrator; інакше stdio-підпроцес.
+    """
     from tools_legacy import calculate
 
+    if mcp_url:
+        from langchain_mcp_adapters.client import MultiServerMCPClient
+
+        client = MultiServerMCPClient({"travel": {"transport": "http", "url": mcp_url,
+                                                  "headers": {"Authorization": f"Bearer {token or ''}"}}})
+        return (await client.get_tools()) + [calculate]
     root = Path(__file__).resolve().parent
     return await load_mcp_tools(sys.executable, (str(root / "mcp_server.py"),)) + [calculate]
