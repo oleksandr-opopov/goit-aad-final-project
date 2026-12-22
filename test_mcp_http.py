@@ -38,6 +38,12 @@ def http_server():
     proc.wait(timeout=10)
 
 
+@pytest.fixture
+def anyio_backend():
+    """Лише asyncio: trio не залежність проєкту (anyio 4.9 інакше параметризує і trio)."""
+    return "asyncio"
+
+
 @pytest.mark.anyio
 async def test_streamable_http_call_tool(http_server):
     async with streamable_http_client(http_server) as (read, write, _):
