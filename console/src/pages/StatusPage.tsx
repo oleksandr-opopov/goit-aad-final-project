@@ -2,7 +2,7 @@ import { useRefreshEpoch } from "@/lib/refresh";
 import { zoneOpt } from "@/lib/time";
 import { useEffect, useState } from "react";
 import { CircleAlertIcon, CircleCheckIcon, TriangleAlertIcon } from "lucide-react";
-import { api } from "../api/mock";
+import { fetchGroupWindow, fetchServiceEvents, fetchServices, fetchServiceWindow } from "../api/admin";
 import type { HealthLevel, ServiceEvent, ServiceGroup, ServiceHealth, ServiceWindow } from "../api/types";
 import { StatusTag } from "../components/StatusTag";
 import { HealthAxis, HealthBar, HealthLegend } from "../components/HealthBar";
@@ -42,12 +42,12 @@ export function StatusPage({ publicView = false }: { publicView?: boolean }) {
 
   useEffect(() => {
     const load = () => {
-      api.listServices().then((list) => {
+      fetchServices().then((list) => {
         setServices(list);
         setChecked(new Date().toLocaleTimeString("uk-UA", zoneOpt()));
-        Promise.all(list.map((s) => api.serviceWindow(s.id))).then((ws) => setWindows(Object.fromEntries(ws.map((w) => [w.serviceId, w]))));
+        Promise.all(list.map((s) => fetchServiceWindow(s.id))).then((ws) => setWindows(Object.fromEntries(ws.map((w) => [w.serviceId, w]))));
         const groups = [...new Set(list.map((s) => s.group))];
-        Promise.all(groups.map((g) => api.groupWindow(list.filter((s) => s.group === g).map((s) => s.id)).then((bar) => [g, bar] as const)))
+        Promise.all(groups.map((g) => fetchGroupWindow(list.filter((s) => s.group === g).map((s) => s.id)).then((bar) => [g, bar] as const)))
           .then((pairs) => setGroupBars(Object.fromEntries(pairs)));
       });
     };
@@ -56,7 +56,7 @@ export function StatusPage({ publicView = false }: { publicView?: boolean }) {
 
   useEffect(() => {
     if (!selected) return;
-    api.serviceEvents(selected.id).then(setEvents);
+    fetchServiceEvents(selected.id).then(setEvents);
   }, [selected]);
 
   const problems = services.filter((s) => s.status !== "ok");
@@ -188,7 +188,7 @@ export function StatusPage({ publicView = false }: { publicView?: boolean }) {
             })}
           </div>
 
-          <p className="text-sm text-muted-foreground">Сервісів: {services.length} · без повного стану: {problems.length} · джерело: healthcheck і метрики gateway</p>
+          <p className="text-sm text-muted-foreground">Сервісів: {services.length} · без повного стану: {problems.length} · джерело: опитування gateway раз на хвилину</p>
 
           <Sheet open={selected !== null} onOpenChange={(open) => { if (!open) setSelected(null); }}>
             <SheetContent className="w-full overflow-y-auto sm:max-w-lg">

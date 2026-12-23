@@ -1,48 +1,24 @@
-import { BASE_ROLES, LOCKED_ROLE, PERMISSIONS, type Permission, type RoleDef, type RoleId } from "./roles";
-import { SEED_USERS } from "./users";
+import { fetchConsoleRoles, fetchConsoleUsers, registerUserNames, type ConsoleRole, type ConsoleUser } from "../api/admin";
+import { PERMISSIONS, type Permission, type RoleDef, type RoleId } from "./roles";
 
-// Сховище доступів (мок): базові ролі з коду + зміни адміністратора в localStorage.
-// У продукті ті самі правила живуть на сервері; тут вони однакові, щоб інтерфейс поводився так само.
+// Сховище доступів: дзеркало ролей і користувачів з records (джерело правди, таблиці console_roles і console_users).
+// Браузер ролі не зберігає: після перезапуску або зміни браузера роль береться з сервера.
+// Читання синхронне з кешу; зміни йдуть через API (api/mock.ts → api/admin.ts), після чого кеш перечитується.
 
-interface RoleOverride {
-  title?: string;
-  duties?: string;
-  permissions?: Permission[];
-  mfa?: boolean;
-}
-interface Grants {
-  add: Permission[];
-  remove: Permission[];
-}
-interface Stored {
-  overrides: Record<RoleId, RoleOverride>; // зміни базових ролей
-  custom: RoleDef[]; // ролі, створені адміністратором
-  userRoles: Record<string, RoleId>; // призначення користувачів (інакше — з засіву)
-  grants: Record<string, Grants>; // окремі права користувача поверх ролі
+interface Store {
+  roles: RoleDef[];
+  users: ConsoleUser[];
+  loaded: boolean;
+  error: string | null;
 }
 
-const KEY = "fp-console-access";
-const EMPTY: Stored = { overrides: {}, custom: [], userRoles: {}, grants: {} };
-
-function load(): Stored {
-  try {
-    const raw = JSON.parse(storage?.getItem(KEY) ?? "null") as Partial<Stored> | null;
-    return raw && typeof raw === "object" ? { ...EMPTY, ...raw } : EMPTY;
-  } catch {
-    return EMPTY;
-  }
-}
-
-const storage: Storage | null = typeof localStorage !== "undefined" ? localStorage : null;
-
-let state: Stored = load();
+let state: Store = { roles: [], users: [], loaded: false, error: null };
 let version = 0;
 const listeners = new Set<() => void>();
 
-function commit(next: Stored): void {
-  state = next;
+function commit(next: Partial<Store>): void {
+  state = { ...state, ...next };
   version += 1;
-  storage?.setItem(KEY, JSON.stringify(state));
   listeners.forEach((l) => l());
 }
 
@@ -52,46 +28,58 @@ export const subscribeAccess = (listener: () => void) => {
 };
 export const accessVersion = () => version;
 
-export type Result = { ok: true; id?: RoleId } | { ok: false; error: string };
-const fail = (error: string): Result => ({ ok: false, error });
+const isPermission = (p: string): p is Permission => (PERMISSIONS as string[]).includes(p);
 
-function mergeRole(base: RoleDef): RoleDef {
-  const o = state.overrides[base.id];
-  if (!o) return base;
-  const permissions = base.id === LOCKED_ROLE ? PERMISSIONS : (o.permissions ?? base.permissions);
-  return { ...base, title: o.title ?? base.title, duties: o.duties ?? base.duties, mfa: o.mfa ?? base.mfa, permissions };
+export function toRoleDef(r: ConsoleRole): RoleDef {
+  return { id: r.id, title: r.title, duties: r.duties, permissions: r.permissions.filter(isPermission), mfa: r.mfa, builtIn: r.builtin };
 }
 
+/** Перечитує ролі й користувачів з records. Помилка лишається в error, кеш не очищується. */
+export async function loadAccess(): Promise<void> {
+  try {
+    const [roles, users] = await Promise.all([fetchConsoleRoles(), fetchConsoleUsers()]);
+    registerUserNames(users);
+    commit({ roles: roles.map(toRoleDef), users, loaded: true, error: null });
+  } catch (e) {
+    commit({ loaded: true, error: (e as Error).message });
+  }
+}
+
+export const accessLoaded = () => state.loaded;
+export const accessError = () => state.error;
+
 export function listRoles(): RoleDef[] {
-  return [...BASE_ROLES.map(mergeRole), ...state.custom];
+  return state.roles;
 }
 
 export function getRole(id: RoleId): RoleDef | undefined {
-  return listRoles().find((r) => r.id === id);
+  return state.roles.find((r) => r.id === id);
 }
 
 export function roleTitle(id: RoleId): string {
   return getRole(id)?.title ?? "Без ролі";
 }
 
+export function listUsers(): ConsoleUser[] {
+  return state.users;
+}
+
+export function userById(userId: string): ConsoleUser | undefined {
+  return state.users.find((u) => u.id === userId);
+}
+
 export function roleOfUser(userId: string): RoleId {
-  const seed = SEED_USERS.find((u) => u.id === userId);
-  return state.userRoles[userId] ?? seed?.role ?? "";
+  return userById(userId)?.role_id ?? "";
 }
 
-export function grantsOf(userId: string): Grants {
-  return state.grants[userId] ?? { add: [], remove: [] };
+export function grantsOf(userId: string): { add: Permission[]; remove: Permission[] } {
+  const g = userById(userId)?.grants;
+  return { add: (g?.add ?? []).filter(isPermission), remove: (g?.remove ?? []).filter(isPermission) };
 }
 
-// Ефективні права: права ролі + окремі додані − окремі забрані. Адміністратор має все.
+/** Ефективні права, як їх порахував сервер: права ролі + окремо додані − окремо забрані; адміністратор — усі. */
 export function effectivePermissions(userId: string): Permission[] {
-  const role = getRole(roleOfUser(userId));
-  if (!role) return [];
-  if (role.id === LOCKED_ROLE) return [...PERMISSIONS];
-  const g = grantsOf(userId);
-  const set = new Set<Permission>([...role.permissions, ...g.add]);
-  for (const p of g.remove) set.delete(p);
-  return PERMISSIONS.filter((p) => set.has(p));
+  return (userById(userId)?.permissions ?? []).filter(isPermission);
 }
 
 export function canUser(userId: string | undefined, perm: Permission): boolean {
@@ -103,74 +91,17 @@ export function roleMfa(id: RoleId): boolean {
 }
 
 export function usersWithRole(id: RoleId): string[] {
-  return SEED_USERS.filter((u) => roleOfUser(u.id) === id).map((u) => u.id);
+  return state.users.filter((u) => u.role_id === id).map((u) => u.id);
 }
 
-// Захист від блокування: після будь-якої зміни має лишитися хоча б один користувач, що керує доступами.
-function keepsAnAdmin(prev: Stored): Result | null {
-  const left = SEED_USERS.some((u) => effectivePermissions(u.id).includes("users:manage"));
-  if (left) return null;
-  commit(prev);
-  return fail("Має лишитися щонайменше один користувач з правом керувати доступами");
-}
-
-export interface RoleInput {
-  id?: RoleId; // порожньо — нова роль
-  title: string;
-  duties: string;
-  permissions: Permission[];
-  mfa: boolean;
-}
-
-export function saveRole(input: RoleInput): Result {
-  const title = input.title.trim();
-  if (title.length < 3) return fail("Назва ролі — щонайменше 3 символи");
-  if (input.duties.trim().length < 10) return fail("Опишіть, що має робити роль (щонайменше 10 символів)");
-  if (input.id === LOCKED_ROLE) return fail("Роль адміністратора незмінна: вона завжди має всі права");
-  const permissions = PERMISSIONS.filter((p) => input.permissions.includes(p));
-  const prev = state;
-  const duties = input.duties.trim();
-
-  if (input.id && BASE_ROLES.some((b) => b.id === input.id)) {
-    commit({ ...state, overrides: { ...state.overrides, [input.id]: { title, duties, permissions, mfa: input.mfa } } });
-    return keepsAnAdmin(prev) ?? { ok: true, id: input.id };
-  }
-  if (input.id) {
-    const i = state.custom.findIndex((r) => r.id === input.id);
-    if (i < 0) return fail("Роль не знайдено");
-    const custom = state.custom.map((r, k) => (k === i ? { ...r, title, duties, permissions, mfa: input.mfa } : r));
-    commit({ ...state, custom });
-    return keepsAnAdmin(prev) ?? { ok: true, id: input.id };
-  }
-  const id = `custom-${title.toLowerCase().replace(/[^a-z0-9а-яіїєґ]+/gi, "-").slice(0, 24)}-${Date.now().toString(36)}`;
-  commit({ ...state, custom: [...state.custom, { id, title, duties, permissions, mfa: input.mfa, builtIn: false }] });
-  return { ok: true, id };
-}
-
-export function deleteRole(id: RoleId): Result {
-  if (BASE_ROLES.some((b) => b.id === id)) return fail("Базові ролі не видаляються");
-  const n = usersWithRole(id).length;
-  if (n > 0) return fail(`Роль призначено користувачам: ${n}. Спершу переведіть їх на іншу роль`);
-  commit({ ...state, custom: state.custom.filter((r) => r.id !== id) });
-  return { ok: true, id };
-}
-
-export function setUserRole(userId: string, roleId: RoleId): Result {
-  if (!getRole(roleId)) return fail("Роль не знайдено");
-  const prev = state;
-  commit({ ...state, userRoles: { ...state.userRoles, [userId]: roleId } });
-  return keepsAnAdmin(prev) ?? { ok: true };
-}
-
-export function setUserGrants(userId: string, add: Permission[], remove: Permission[]): Result {
-  const a = PERMISSIONS.filter((p) => add.includes(p));
-  const r = PERMISSIONS.filter((p) => remove.includes(p) && !add.includes(p));
-  const prev = state;
-  commit({ ...state, grants: { ...state.grants, [userId]: { add: a, remove: r } } });
-  return keepsAnAdmin(prev) ?? { ok: true };
-}
-
-// Для тестів і скидання мока.
+/** Для тестів: очищає кеш. */
 export function resetAccess(): void {
-  commit(EMPTY);
+  state = { roles: [], users: [], loaded: false, error: null };
+  version += 1;
+  listeners.forEach((l) => l());
+}
+
+/** Для тестів: підставляє відповідь сервера без мережі. */
+export function setAccessForTest(roles: ConsoleRole[], users: ConsoleUser[]): void {
+  commit({ roles: roles.map(toRoleDef), users, loaded: true, error: null });
 }

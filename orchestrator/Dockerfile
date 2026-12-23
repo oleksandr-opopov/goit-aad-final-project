@@ -15,7 +15,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY orchestrator/app.py ./orchestrator/app.py
 COPY mas_langgraph.py hitl.py guardrails.py trajectory_logger.py observability.py \
-     tools_legacy.py gateway_pipeline.py crew_client.py tls.py booking_integrations.py event_outbox.py checkpointing.py trajectory_store.py ./
+     tools_legacy.py gateway_pipeline.py crew_client.py tls.py booking_integrations.py event_outbox.py audit_sink.py checkpointing.py trajectory_store.py ./
 
 USER 10001
 EXPOSE 8100

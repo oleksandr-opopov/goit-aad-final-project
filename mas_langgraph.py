@@ -437,7 +437,7 @@ def build_graph(brain: Brain, tools: list[Any], checkpointer: Any = None, log: T
         for entry in update.get("approval_log", []):
             _record(state, "booker", "approval_decided", decision=entry["decision"],
                     approver_id=entry["approver_id"], ignored_fields=entry["ignored_fields"],
-                    recalculated=entry["recalculated"])
+                    recalculated=entry["recalculated"], reason=entry.get("reason", ""))
         return update
 
     async def _hook(state: MASState, event: str, aw: Awaitable[Any]) -> Any:

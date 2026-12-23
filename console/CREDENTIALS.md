@@ -48,3 +48,24 @@
 - `src/auth/users.ts` — тестові користувачі (хеші паролів, коди MFA).
 - `src/auth/roles.ts` — ролі і права.
 - `src/auth/validation.ts` — правила форми і блокування.
+
+## Додаткові облікові записи (по три на кожну роль)
+
+Створені для тестового стенду: щонайменше три окремі людини на роль. Ті самі правила, що й вище.
+
+| Роль | Ім'я | Email | Пароль | MFA-код | Другий фактор |
+|---|---|---|---|---|---|
+| Адміністратор (`admin`) | Григорій Литвин | `admin2@fp.test` | `mYLIQt1Rky9oM6l9` | `414482` | обов'язковий |
+| Адміністратор (`admin`) | Вікторія Савчук | `admin3@fp.test` | `rIzhVKSNMSjLI3tN` | `813024` | обов'язковий |
+| HITL-оператор (`operator`) | Тетяна Олійник | `operator2@fp.test` | `BnhcHTauz2kKgZqC` | `720661` | обов'язковий |
+| HITL-оператор (`operator`) | Богдан Кравчук | `operator3@fp.test` | `NpKnyzhuTO7xf2Nk` | `885917` | обов'язковий |
+| Підтримка клієнтів (`support`) | Оксана Мороз | `support2@fp.test` | `FiusOU8vQRQCz0Dh` | — | ні |
+| Підтримка клієнтів (`support`) | Артем Руденко | `support3@fp.test` | `pDbMreSovVGiIsN1` | — | ні |
+| Куратор бази знань (`kb_curator`) | Юлія Сидоренко | `kb2@fp.test` | `N48MQT5pys4FabHC` | — | ні |
+| Куратор бази знань (`kb_curator`) | Микола Пономаренко | `kb3@fp.test` | `sfK3BcLc1wQ22YoR` | — | ні |
+| Аналітик якості (`analyst`) | Роман Гнатюк | `analyst2@fp.test` | `4zVGRPNcD008uV0N` | — | ні |
+| Аналітик якості (`analyst`) | Людмила Зайцева | `analyst3@fp.test` | `DAsBlSinwHyL4awk` | — | ні |
+| Чергове (ops) (`ops`) | Катерина Волошин | `ops2@fp.test` | `WTcruJ15e7WOWIZ4` | `556775` | обов'язковий |
+| Чергове (ops) (`ops`) | Сергій Дорошенко | `ops3@fp.test` | `eD4Juzmcf0fLxr25` | `643660` | обов'язковий |
+| Технічна підтримка (`tech_support`) | Владислав Білий | `tech2@fp.test` | `N4GPcnv4SummyQbf` | `488579` | обов'язковий |
+| Технічна підтримка (`tech_support`) | Надія Кравець | `tech3@fp.test` | `90I5WjKgh4sJyeho` | `301554` | обов'язковий |

@@ -1,10 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { EyeIcon, LockIcon } from "lucide-react";
-import { api } from "../api/mock";
-import type { Customer, Feedback, Order } from "../api/types";
+import { fetchCustomer, fetchCustomers, revealCustomer, type CustomerRow } from "../api/admin";
 import { useAuth } from "../auth/AuthContext";
-import { StatusTag } from "../components/StatusTag";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,14 +14,20 @@ import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
+import { showMasked } from "@/lib/mask";
 
-const SEGMENT: Record<Customer["segment"], string> = { vip: "VIP", new: "Новий", returning: "Повторний" };
+const SEGMENT: Record<CustomerRow["segment"], string> = { vip: "VIP", new: "Новий", returning: "Повторний" };
 
 export function CustomersPage() {
   const navigate = useNavigate();
-  const [items, setItems] = useState<Customer[]>([]);
+  const [items, setItems] = useState<CustomerRow[]>([]);
   const [q, setQ] = useState("");
-  useEffect(() => { api.listCustomers(q).then(setItems); }, [q]);
+  const [loadError, setLoadError] = useState<string | undefined>();
+  useEffect(() => {
+    fetchCustomers(q)
+      .then((rows) => { setItems(rows); setLoadError(undefined); })
+      .catch((e: Error) => setLoadError(e.message));
+  }, [q]);
   return (
     <Card>
       <CardHeader>
@@ -31,7 +35,8 @@ export function CustomersPage() {
         <CardDescription>Персональні дані приховані. Відкриття вимагає причини і записується в аудит.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <Input className="max-w-md" placeholder="Ім'я, email, телефон, місто або ID клієнта" aria-label="Пошук клієнтів" onChange={(e) => setQ(e.target.value.trim())} />
+        <Input className="max-w-md" placeholder="Ім'я, email, місто або ID клієнта" aria-label="Пошук клієнтів" onChange={(e) => setQ(e.target.value.trim())} />
+        {loadError && <Alert variant="destructive"><AlertDescription>Клієнти недоступні: {loadError}</AlertDescription></Alert>}
         <Table>
           <TableHeader>
             <TableRow>
@@ -43,7 +48,7 @@ export function CustomersPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.length === 0 && (
+            {items.length === 0 && !loadError && (
               <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">Клієнтів не знайдено</TableCell></TableRow>
             )}
             {items.map((c) => (
@@ -52,7 +57,7 @@ export function CustomersPage() {
                 <TableCell>{c.name.split(" ")[0]} <span className="text-muted-foreground">••••</span></TableCell>
                 <TableCell>{c.city}</TableCell>
                 <TableCell><Badge variant="secondary">{SEGMENT[c.segment]}</Badge></TableCell>
-                <TableCell className="text-right tabular-nums">{c.orderIds.length}</TableCell>
+                <TableCell className="text-right tabular-nums">{c.orders_count}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -65,31 +70,26 @@ export function CustomersPage() {
 export function CustomerDetailPage() {
   const { id = "" } = useParams();
   const { session, can } = useAuth();
-  const [customer, setCustomer] = useState<Customer | null | undefined>(undefined);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [feedback, setFeedback] = useState<Feedback[]>([]);
+  const [customer, setCustomer] = useState<CustomerRow | undefined>(undefined);
+  const [loadError, setLoadError] = useState<string | undefined>();
   const [revealOpen, setRevealOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | undefined>();
 
-  const load = (reveal = false, why = "") => {
-    api.getCustomer(id, reveal, session?.name ?? "", why)
-      .then(setCustomer)
-      .catch((e: Error) => toast.add({ title: "Не вдалося відкрити дані", description: e.message }));
-  };
   useEffect(() => {
-    load();
-    api.listOrders().then((all) => setOrders(all.filter((o) => o.customerId === id)));
-    api.listFeedback().then((all) => setFeedback(all.filter((f) => f.customerId === id)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setCustomer(undefined);
+    setLoadError(undefined);
+    fetchCustomer(id)
+      .then(setCustomer)
+      .catch((e: Error) => setLoadError(e.message));
   }, [id]);
 
-  if (customer === undefined) return <Skeleton className="h-64 w-full" />;
-  if (customer === null) {
-    return <Alert variant="destructive"><AlertTitle>Клієнта не знайдено</AlertTitle></Alert>;
+  if (loadError) {
+    return <Alert variant="destructive"><AlertTitle>Клієнта не знайдено або дані недоступні</AlertTitle><AlertDescription>{loadError}</AlertDescription></Alert>;
   }
+  if (customer === undefined) return <Skeleton className="h-64 w-full" />;
 
-  const isRevealed = !customer.email.includes("***");
+  const isRevealed = customer.revealed === true;
   const canReveal = can("customers:pii_reveal");
 
   const reveal = (e: FormEvent) => {
@@ -97,10 +97,16 @@ export function CustomerDetailPage() {
     const v = reason.trim();
     if (v.length < 8) return setError(v ? "Щонайменше 8 символів" : "Вкажіть причину");
     if (v.length > 200) return setError("Не більше 200 символів");
+    if (!session) return;
     setRevealOpen(false);
     setReason("");
     setError(undefined);
-    load(true, v);
+    revealCustomer(id, session.userId, v)
+      .then((c) => {
+        setCustomer(c);
+        toast.add({ title: "Дані відкрито", description: "Дію записано в журнал аудиту" });
+      })
+      .catch((ex: Error) => toast.add({ title: "Не вдалося відкрити дані", description: ex.message }));
   };
 
   return (
@@ -122,9 +128,10 @@ export function CustomerDetailPage() {
           <CardContent className="flex flex-col gap-4">
             <dl className="grid grid-cols-[8rem_1fr] gap-y-3 text-sm">
               <dt className="text-muted-foreground">Ім'я</dt><dd>{customer.name}</dd>
-              <dt className="text-muted-foreground">Email</dt><dd>{customer.email}</dd>
-              <dt className="text-muted-foreground">Телефон</dt><dd className="tabular-nums">{customer.phone}</dd>
+              <dt className="text-muted-foreground">Email</dt><dd>{showMasked(customer.email)}</dd>
+              <dt className="text-muted-foreground">Телефон</dt><dd className="tabular-nums">{showMasked(customer.phone)}</dd>
               <dt className="text-muted-foreground">Місто</dt><dd>{customer.city}</dd>
+              <dt className="text-muted-foreground">Сегмент</dt><dd>{SEGMENT[customer.segment]}</dd>
               <dt className="text-muted-foreground">Нотатки</dt><dd>{customer.notes || "—"}</dd>
             </dl>
             {canReveal && !isRevealed && (
@@ -142,52 +149,15 @@ export function CustomerDetailPage() {
           </CardContent>
         </Card>
 
-        <div className="flex flex-col gap-6">
-          <Card>
-            <CardHeader><CardTitle>Замовлення</CardTitle></CardHeader>
-            <CardContent>
-              {orders.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Немає замовлень</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>ID</TableHead>
-                      <TableHead>Готель</TableHead>
-                      <TableHead>Оплата</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {orders.map((o) => (
-                      <TableRow key={o.id}>
-                        <TableCell><Link className="font-mono text-xs underline-offset-4 hover:underline" to={`/orders/${o.id}`}>{o.id}</Link></TableCell>
-                        <TableCell>{o.hotel}</TableCell>
-                        <TableCell><StatusTag kind="payment" value={o.payment} /></TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Відгуки</CardTitle></CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              {feedback.length === 0 && <p className="text-sm text-muted-foreground">Відгуків немає</p>}
-              {feedback.map((f) => (
-                <div key={f.id} className="flex flex-col gap-1 text-sm">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs">{f.id}</span>
-                    <StatusTag kind="feedback" value={f.status} />
-                    {f.quality ? <Badge variant="secondary">Оцінка {f.quality}/5</Badge> : null}
-                  </div>
-                  <p>{f.textMasked}</p>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Замовлення</CardTitle>
+            <CardDescription>Кількість за журналом аудиту. Перелік замовлень і відгуків з бекенду ще не підключено.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <p className="text-2xl font-semibold tabular-nums">{customer.orders_count}</p>
+          </CardContent>
+        </Card>
       </div>
 
       <Dialog open={revealOpen} onOpenChange={(v) => { setRevealOpen(v); if (!v) { setReason(""); setError(undefined); } }}>

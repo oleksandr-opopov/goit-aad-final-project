@@ -1,5 +1,5 @@
 import type {
-  ActionOutcome, Agent, AgentAction, AgentStep, AlertSeverity, ChannelStat, Currency, GeoCountry, HealthLevel, KbDocUsage, KbQueryStat, KbStats, LlmAgentStat, LlmStats, Range, ServiceEvent, ServiceWindow, Summary, TrendPoint,
+  ActionOutcome, Agent, AgentAction, AgentStep, AlertSeverity, ChannelStat, Currency, GeoCountry, HealthLevel, LlmAgentStat, LlmStats, Range, ServiceEvent, ServiceWindow, Summary, TrendPoint,
 } from "./types";
 
 // Агреговані дані для моніторингу і статистики. Це детерміновані мок-дані: один і той самий seed дає однакові цифри,
@@ -93,7 +93,7 @@ export function serviceEvents(serviceId: string): ServiceEvent[] {
 
 // Агрегат по групі для публічної сторінки: найгірший рівень у кожній хвилині.
 export function groupWindow(serviceIds: string[]): HealthLevel[] {
-  const rank: Record<HealthLevel, number> = { ok: 0, degraded: 1, down: 2 };
+  const rank: Record<HealthLevel, number> = { nodata: -1, ok: 0, degraded: 1, down: 2 };
   const wins = serviceIds.map(serviceWindow);
   return Array.from({ length: 60 }, (_, m) =>
     wins.reduce<HealthLevel>((worst, w) => (rank[w.minutes[m]?.level ?? "ok"] > rank[worst] ? (w.minutes[m]?.level ?? "ok") : worst), "ok"),
@@ -309,100 +309,6 @@ export function geoTree(range: Range): GeoCountry[] {
   });
 }
 
-// ---------------- База знань: звернення агентів, статті і запити ----------------
-
-const KB_THRESHOLD = 0.72; // поріг релевантності, як у ChromaDB (не знижувати)
-
-// Запити користувачів (вже знеособлені) і найближча стаття. Вага — відносна частота запиту.
-// d — відстань до найближчої статті; якщо d > 0.72, стаття не використовується (прогалина в базі).
-const KB_QUERY_POOL: { q: string; doc: string | null; d: number; w: number }[] = [
-  { q: "чи потрібна віза громадянам України", doc: "visa-free", d: 0.34, w: 14 },
-  { q: "90 днів у Шенгені як рахувати", doc: "schengen-rules", d: 0.28, w: 12 },
-  { q: "страховка для Шенгену", doc: "insurance", d: 0.31, w: 9 },
-  { q: "курс євро до гривні", doc: "currency", d: 0.42, w: 9 },
-  { q: "скасувати готель без штрафу", doc: "hotel-booking", d: 0.41, w: 8 },
-  { q: "як повернути гроші за скасування", doc: "refund-timeline", d: 0.44, w: 7 },
-  { q: "трансфер з аеропорту Відень", doc: "airport-transfer", d: 0.39, w: 6 },
-  { q: "ETIAS коли запуск", doc: "etias-prep", d: 0.49, w: 6 },
-  { q: "туристичний збір у Римі", doc: "tourist-tax", d: 0.36, w: 5 },
-  { q: "оплата відхилена банком", doc: "payment-failed", d: 0.37, w: 5 },
-  { q: "як купити квиток в метро Варшави", doc: "city-transit", d: 0.5, w: 5 },
-  { q: "термін дії паспорта", doc: "passport-validity", d: 0.33, w: 4 },
-  { q: "ручна поклажа рідини", doc: "luggage-rules", d: 0.38, w: 4 },
-  { q: "погода в Іспанії взимку", doc: "weather-guide", d: 0.48, w: 4 },
-  { q: "затримка рейсу компенсація", doc: "flight-delay-rights", d: 0.47, w: 4 },
-  { q: "телефон екстреної допомоги в Іспанії", doc: "emergency-numbers", d: 0.33, w: 3 },
-  { q: "роумінг у Німеччині", doc: "eu-roaming", d: 0.4, w: 3 },
-  { q: "віза для дитини", doc: "kids-travel", d: 0.43, w: 3 },
-  { q: "оренда авто без досвіду водіння", doc: "car-rental", d: 0.5, w: 2 },
-  { q: "відмова у візі що робити", doc: "visa-refusal", d: 0.45, w: 2 },
-  { q: "можна взяти кішку в тур", doc: "pets-travel", d: 0.46, w: 2 },
-  { q: "доступний номер для коляски", doc: "accessibility-hotels", d: 0.55, w: 1 },
-  // Прогалини: запити, на які в базі немає статті в межах порогу.
-  { q: "віза на роботу в Польщі", doc: "schengen-visa-types", d: 0.86, w: 5 },
-  { q: "розклад потягів Берлін Прага", doc: null, d: 0.84, w: 3 },
-  { q: "хостел з баром і вечірками", doc: null, d: 0.9, w: 3 },
-  { q: "знижки для студентів в музеях", doc: null, d: 0.88, w: 2 },
-  { q: "чи можна везти алкоголь через кордон", doc: null, d: 0.8, w: 2 },
-  { q: "кредит на тур без відсотків", doc: null, d: 0.93, w: 1 },
-];
-
-export function kbStats(range: Range, docs: { id: string; title: string }[]): KbStats {
-  const scale = range === "day" ? 1 : range === "week" ? 6.4 : 27;
-  const calls = Math.round(980 * scale);
-  const titleOf = new Map(docs.map((d) => [d.id, d.title]));
-  const weightSum = KB_QUERY_POOL.reduce((s, x) => s + x.w, 0);
-  const rows = KB_QUERY_POOL.map((x) => {
-    const answered = x.d <= KB_THRESHOLD && x.doc !== null && titleOf.has(x.doc);
-    return { ...x, count: Math.round((calls * x.w) / weightSum), answered };
-  });
-  const answeredRows = rows.filter((r) => r.answered);
-  const answeredCount = answeredRows.reduce((s, r) => s + r.count, 0);
-
-  const perDoc = new Map<string, { hits: number; dist: number }>();
-  for (const r of answeredRows) {
-    const e = perDoc.get(r.doc!) ?? { hits: 0, dist: 0 };
-    e.hits += r.count;
-    e.dist += r.d * r.count;
-    perDoc.set(r.doc!, e);
-  }
-  const topDocs: KbDocUsage[] = [...perDoc.entries()]
-    .map(([docId, e]) => ({
-      docId,
-      title: titleOf.get(docId) ?? docId,
-      hits: e.hits,
-      share: e.hits / Math.max(1, answeredCount),
-      avgDistance: Math.round((e.dist / e.hits) * 100) / 100,
-    }))
-    .sort((a, b) => b.hits - a.hits)
-    .slice(0, 10);
-
-  const topQueries: KbQueryStat[] = rows
-    .map((r) => ({
-      query: r.q,
-      count: r.count,
-      docId: r.answered ? r.doc : null,
-      docTitle: r.answered ? titleOf.get(r.doc!) ?? null : null,
-      answered: r.answered,
-    }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 12);
-
-  const dayTotal = DAY_CURVE.reduce((s, x) => s + x, 0);
-  const hourly = DAY_CURVE.map((w, h) => ({ hour: `${String(h).padStart(2, "0")}:00`, calls: Math.round((calls * w) / dayTotal) }));
-
-  return {
-    calls,
-    answeredShare: answeredCount / Math.max(1, calls),
-    avgDistance: Math.round((answeredRows.reduce((s, r) => s + r.d * r.count, 0) / Math.max(1, answeredCount)) * 100) / 100,
-    docsUsed: perDoc.size,
-    docsTotal: docs.length,
-    unansweredQueries: rows.filter((r) => !r.answered).length,
-    topDocs,
-    topQueries,
-    hourly,
-  };
-}
 
 function sumOf<T extends object>(list: T[], key: keyof T): number {
   return list.reduce((s, x) => s + (x[key] as unknown as number), 0);

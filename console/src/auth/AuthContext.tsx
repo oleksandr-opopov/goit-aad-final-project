@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Permission, RoleId } from "./roles";
-import { accessVersion, canUser, roleMfa, roleOfUser, subscribeAccess } from "./access";
-import { SEED_USERS, type SeedUser } from "./users";
+import { accessVersion, canUser, loadAccess, subscribeAccess } from "./access";
+import { changeConsolePassword, consoleLogin, errorCode, fetchConsoleUser, type ConsoleUser } from "../api/admin";
 import { sha256Hex } from "./hash";
 import { LOCK_MS, MAX_ATTEMPTS, lockRemainingMs } from "./validation";
 import { currentOf, ensureProfileAvatar, readAvatarStore, selectProfileAvatar, uploadProfileAvatar, type AvatarItem } from "../lib/avatars";
@@ -10,7 +10,7 @@ export interface Session {
   userId: string;
   name: string;
   email: string;
-  role: RoleId; // роль на момент входу; поточні права завжди рахуються з сховища доступів
+  role: RoleId; // роль з records; оновлюється на кожному старті сесії
   signedInAt: number;
 }
 
@@ -21,9 +21,13 @@ export type LoginResult =
 
 export type ChangePasswordResult = { ok: true } | { ok: false; error: string };
 
+export interface PendingMfa {
+  email: string;
+}
+
 interface AuthState {
   session: Session | null;
-  pendingMfa: SeedUser | null;
+  pendingMfa: PendingMfa | null;
   lockedUntil: number | null;
   login: (email: string, password: string) => Promise<LoginResult>;
   verifyMfa: (code: string) => Promise<LoginResult>;
@@ -38,26 +42,10 @@ interface AuthState {
   changePassword: (current: string, next: string) => Promise<ChangePasswordResult>;
 }
 
-const KEY = "fp-console-session";
+const KEY = "fp-console-session"; // вкладка браузера: після закриття вкладки потрібен новий вхід
 const IDLE_MS = 30 * 60 * 1000;
 const LOCK_KEY = "fp-console-lock";
-const PASS_KEY = "fp-console-passwords"; // {userId: sha256} — зміна пароля в межах браузера (мок)
 const Ctx = createContext<AuthState | null>(null);
-
-function readMap(key: string): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
-}
-
-// Актуальний хеш пароля: після зміни — збережений, інакше — з засіву.
-function currentHash(user: SeedUser): string {
-  return readMap(PASS_KEY)[user.id] ?? user.passwordSha256;
-}
-
-
 
 function readSession(): Session | null {
   try {
@@ -74,7 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(readSession);
   // Зміни ролей і прав адміністратором одразу відображаються в інтерфейсі без перезавантаження.
   const accessVer = useSyncExternalStore(subscribeAccess, accessVersion);
-  const [pendingMfa, setPendingMfa] = useState<SeedUser | null>(null);
+  const [pendingMfa, setPendingMfa] = useState<PendingMfa | null>(null);
   const [lockedUntil, setLockedUntil] = useState<number | null>(() => {
     const v = Number(localStorage.getItem(LOCK_KEY) ?? 0);
     return v > Date.now() ? v : null;
@@ -82,11 +70,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [avatars, setAvatars] = useState<Record<string, AvatarItem[]>>(readAvatarStore);
   const failures = useRef(0);
   const lastActivity = useRef(Date.now());
+  // Пароль (його хеш) тримаємо лише в пам'яті між першим і другим кроком входу, нікуди не записуємо.
+  const pendingCreds = useRef<{ email: string; passwordSha256: string } | null>(null);
+
+  useEffect(() => {
+    void loadAccess();
+  }, []);
 
   const logout = useCallback((reason: "manual" | "idle" = "manual") => {
     sessionStorage.removeItem(KEY);
     setSession(null);
     setPendingMfa(null);
+    pendingCreds.current = null;
     if (reason === "idle") sessionStorage.setItem("fp-console-notice", "Сесію завершено через неактивність");
   }, []);
 
@@ -104,13 +99,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [session, logout]);
 
-  const finish = (user: SeedUser) => {
-    const s: Session = { userId: user.id, name: user.name, email: user.email, role: roleOfUser(user.id), signedInAt: Date.now() };
-    sessionStorage.setItem(KEY, JSON.stringify(s));
-    lastActivity.current = Date.now();
-    setSession(s);
-    setPendingMfa(null);
-  };
+  // На кожному старті сесії роль, ім'я і активність беремо з records. Вимкнений користувач виходить із системи.
+  const userId = session?.userId;
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    fetchConsoleUser(userId)
+      .then((u) => {
+        if (cancelled) return;
+        if (!u || !u.active) {
+          logout();
+          return;
+        }
+        setSession((prev) => {
+          if (!prev || (prev.role === u.role_id && prev.name === u.name)) return prev;
+          const next = { ...prev, role: u.role_id, name: u.name, email: u.email };
+          sessionStorage.setItem(KEY, JSON.stringify(next));
+          return next;
+        });
+      })
+      .catch(() => undefined); // records недоступний: лишаємо сесію як є, щоб не вилогінювати під час збою
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, logout]);
 
   const registerFailure = useCallback(() => {
     failures.current += 1;
@@ -122,36 +134,71 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const finish = useCallback((user: ConsoleUser) => {
+    const s: Session = { userId: user.id, name: user.name, email: user.email, role: user.role_id, signedInAt: Date.now() };
+    sessionStorage.setItem(KEY, JSON.stringify(s));
+    lastActivity.current = Date.now();
+    pendingCreds.current = null;
+    setSession(s);
+    setPendingMfa(null);
+    void loadAccess();
+  }, []);
+
   const login = useCallback<AuthState["login"]>(async (email, password) => {
     if (lockRemainingMs(lockedUntil, Date.now()) > 0) return { ok: false, error: "Забагато спроб. Спробуйте пізніше." };
-    const user = SEED_USERS.find((u) => u.email === email.trim().toLowerCase());
+    const mail = email.trim().toLowerCase();
     const hash = await sha256Hex(password);
-    // Однакова відповідь для невірного email і пароля: не даємо перелічувати користувачів.
-    if (!user || currentHash(user) !== hash) {
-      registerFailure();
-      return { ok: false, error: "Невірний email або пароль" };
+    try {
+      const user = await consoleLogin(mail, hash);
+      failures.current = 0;
+      finish(user);
+      return { ok: true, needsMfa: false };
+    } catch (e) {
+      switch (errorCode(e)) {
+        case "mfa_required":
+          // Пароль вірний, роль вимагає другого фактора: переходимо до другого кроку.
+          failures.current = 0;
+          pendingCreds.current = { email: mail, passwordSha256: hash };
+          setPendingMfa({ email: mail });
+          return { ok: true, needsMfa: true };
+        case "invalid_credentials":
+          // Однакова відповідь для невірного email і пароля: не даємо перелічувати користувачів.
+          registerFailure();
+          return { ok: false, error: "Невірний email або пароль" };
+        case "user_inactive":
+          return { ok: false, error: "Обліковий запис вимкнено. Зверніться до адміністратора." };
+        case "mfa_not_configured":
+          return { ok: false, error: "Для цієї ролі не налаштовано другий фактор. Зверніться до адміністратора." };
+        default:
+          return { ok: false, error: "Сервіс входу тимчасово недоступний" };
+      }
     }
-    failures.current = 0;
-    if (roleMfa(roleOfUser(user.id))) {
-      setPendingMfa(user);
-      return { ok: true, needsMfa: true };
-    }
-    finish(user);
-    return { ok: true, needsMfa: false };
-  }, [lockedUntil, registerFailure]);
+  }, [lockedUntil, registerFailure, finish]);
 
   const verifyMfa = useCallback<AuthState["verifyMfa"]>(async (code) => {
-    if (!pendingMfa) return { ok: false, error: "Спершу введіть email і пароль" };
-    if (code.trim() !== pendingMfa.mfaCode) {
-      registerFailure();
-      return { ok: false, error: "Невірний код підтвердження" };
+    const creds = pendingCreds.current;
+    if (!creds) return { ok: false, error: "Спершу введіть email і пароль" };
+    try {
+      const user = await consoleLogin(creds.email, creds.passwordSha256, await sha256Hex(code.trim()));
+      failures.current = 0;
+      finish(user);
+      return { ok: true, needsMfa: false };
+    } catch (e) {
+      switch (errorCode(e)) {
+        case "invalid_mfa":
+          registerFailure();
+          return { ok: false, error: "Невірний код підтвердження" };
+        case "invalid_credentials":
+          pendingCreds.current = null;
+          setPendingMfa(null);
+          return { ok: false, error: "Сесію входу скасовано. Введіть пароль знову." };
+        default:
+          return { ok: false, error: "Сервіс входу тимчасово недоступний" };
+      }
     }
-    finish(pendingMfa);
-    return { ok: true, needsMfa: false };
-  }, [pendingMfa, registerFailure]);
+  }, [registerFailure, finish]);
 
   // Кожен профіль отримує випадковий аватар з пулу, якщо фото ще не було. Далі — своя історія.
-  const userId = session?.userId;
   useEffect(() => {
     if (!userId) return;
     ensureProfileAvatar(userId).then((items) => setAvatars((prev) => ({ ...prev, [userId]: items }))).catch(() => undefined);
@@ -170,13 +217,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   const changePassword = useCallback<AuthState["changePassword"]>(async (current, next) => {
-    const user = session && SEED_USERS.find((u) => u.id === session.userId);
-    if (!user) return { ok: false, error: "Сесію не знайдено. Увійдіть знову." };
-    if ((await sha256Hex(current)) !== currentHash(user)) return { ok: false, error: "Поточний пароль невірний" };
+    if (!userId) return { ok: false, error: "Сесію не знайдено. Увійдіть знову." };
     if (current === next) return { ok: false, error: "Новий пароль має відрізнятися від поточного" };
-    localStorage.setItem(PASS_KEY, JSON.stringify({ ...readMap(PASS_KEY), [user.id]: await sha256Hex(next) }));
-    return { ok: true };
-  }, [session]);
+    try {
+      await changeConsolePassword(userId, await sha256Hex(current), await sha256Hex(next));
+      return { ok: true };
+    } catch (e) {
+      if (errorCode(e) === "invalid_credentials") return { ok: false, error: "Поточний пароль невірний" };
+      return { ok: false, error: "Не вдалося змінити пароль. Спробуйте пізніше." };
+    }
+  }, [userId]);
 
   const value = useMemo<AuthState>(() => ({
     session,
@@ -184,7 +234,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     lockedUntil,
     login,
     verifyMfa,
-    cancelMfa: () => setPendingMfa(null),
+    cancelMfa: () => {
+      pendingCreds.current = null;
+      setPendingMfa(null);
+    },
     logout,
     can: (p) => canUser(session?.userId, p),
     avatarOf: (id) => currentOf(avatars[id])?.url,

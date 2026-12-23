@@ -143,6 +143,25 @@ pub async fn apply(pool: &PgPool, subject: &str, env: &Envelope) -> ApplyResult 
                 .execute(&mut *tx)
                 .await?;
         }
+        "audit.event" => {
+            // Аудит: хто (клієнт, агент, погоджувач) що зробив. Деталі маскуються так само, як верифікація (NFR-05).
+            let mut details = d.get("details").cloned().unwrap_or(serde_json::json!({}));
+            fp_shared::pii::mask_json(&mut details);
+            let ts = d.get("ts").and_then(|v| v.as_str()).unwrap_or(&env.produced_at);
+            sqlx::query("INSERT INTO audit_events (event_id, ts, actor_type, actor_id, session_id, client_id, action, booking_id, details) \
+                         VALUES ($1, $2::timestamptz, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (event_id) DO NOTHING")
+                .bind(env.event_id)
+                .bind(ts)
+                .bind(str_field(d, "actor_type")?)
+                .bind(str_field(d, "actor_id")?)
+                .bind(d.get("session_id").and_then(|v| v.as_str()))
+                .bind(d.get("client_id").and_then(|v| v.as_str()))
+                .bind(str_field(d, "action")?)
+                .bind(d.get("booking_id").and_then(|v| v.as_str()))
+                .bind(details)
+                .execute(&mut *tx)
+                .await?;
+        }
         other => return Err(format!("невідомий subject {other}").into()),
     }
     tx.commit().await?;

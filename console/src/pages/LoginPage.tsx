@@ -44,7 +44,6 @@ export function LoginPage() {
 
   const locked = lockRemainingMs(lockedUntil, now);
   const lockMin = Math.ceil(locked / 60000);
-  const roleTitle = pendingMfa?.role === "admin" ? "Адміністратор" : pendingMfa?.role === "operator" ? "HITL-оператор" : "Чергове";
 
   const onLogin = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -153,7 +152,7 @@ export function LoginPage() {
                 <Alert>
                   <ShieldCheckIcon />
                   <AlertTitle>Потрібен другий фактор</AlertTitle>
-                  <AlertDescription>Для ролі «{roleTitle}» введіть код з додатка автентифікації.</AlertDescription>
+                  <AlertDescription>Введіть код з додатка автентифікації для другого фактора.</AlertDescription>
                 </Alert>
                 <Field data-invalid={!!errors.code || undefined}>
                   <FieldLabel htmlFor="code">Код з додатка</FieldLabel>

@@ -60,6 +60,33 @@ def get_collection() -> Any:
     return _collection
 
 
+def list_documents() -> list[dict[str, str]]:
+    """Документи колекції (id і текст), відсортовані за id. Лише читання: показує, що реально лежить у ChromaDB."""
+    got = get_collection().get(include=["documents"])
+    return sorted(({"id": i, "text": t} for i, t in zip(got["ids"], got["documents"])), key=lambda d: d["id"])
+
+
+def sync(upsert: list[dict[str, str]], delete: list[str], replace: bool) -> dict[str, int]:
+    """Синхронізація з records: оновити або додати документи, видалити зазначені, а за replace — прибрати все зайве.
+
+    Повна заміна вимагає непорожнього upsert: порожня колекція знову наповнилася б із DOCS у get_collection.
+    """
+    col = get_collection()
+    removed = 0
+    if replace:
+        keep = {d["id"] for d in upsert}
+        stale = [i for i in col.get(include=[])["ids"] if i not in keep]
+        if stale:
+            col.delete(ids=stale)
+        removed += len(stale)
+    if delete:
+        col.delete(ids=delete)
+        removed += len(delete)
+    if upsert:
+        col.upsert(ids=[d["id"] for d in upsert], documents=[d["text"] for d in upsert])
+    return {"upserted": len(upsert), "removed": removed}
+
+
 def search(query: str, top_k: int) -> list[dict[str, Any]]:
     """Повертає до top_k документів {doc_id, text, distance}, відсіяних за MAX_DISTANCE.
 

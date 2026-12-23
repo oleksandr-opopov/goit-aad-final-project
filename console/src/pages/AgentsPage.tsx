@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api } from "../api/mock";
+import { fetchAgentActions, fetchAgents } from "../api/admin";
 import type { Agent, AgentAction } from "../api/types";
 import { ActionBar, ActionLegend, OUTCOME_LABEL, isFailed } from "../components/ActionBar";
 import { AgentActionDialog } from "../components/AgentActionDialog";
@@ -26,9 +26,9 @@ export function AgentsPage() {
 
   useEffect(() => {
     const load = async () => {
-      const list = await api.listAgents();
+      const list = await fetchAgents();
       setAgents(list);
-      const entries = await Promise.all(list.map(async (a) => [a.id, await api.listAgentActions(a.id)] as const));
+      const entries = await Promise.all(list.map(async (a) => [a.id, await fetchAgentActions(a.id)] as const));
       setActions(Object.fromEntries(entries));
     };
     load();
@@ -62,10 +62,11 @@ export function AgentsPage() {
                   <span className="text-muted-foreground">Запусків за 24 год</span>
                   <span className="text-lg font-semibold tabular-nums">{a.runs24h}</span>
                 </div>
+                {a.runs24h === 0 && <p className="text-sm text-muted-foreground">За 24 год запусків немає в журналі траєкторій.</p>}
                 <div className="flex flex-col gap-2">
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Успішність</span>
-                    <span className="tabular-nums">{Math.round(a.successRate * 100)}%</span>
+                    <span className="tabular-nums">{a.runs24h > 0 ? `${Math.round(a.successRate * 100)}%` : "—"}</span>
                   </div>
                   <Progress value={Math.round(a.successRate * 100)} />
                 </div>
@@ -73,12 +74,12 @@ export function AgentsPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-lg bg-muted/60 p-3">
                     <p className="text-xs text-muted-foreground">Зазвичай відповідає</p>
-                    <p className="mt-1 text-lg font-semibold tabular-nums">{formatSeconds(a.p50Ms)}</p>
+                    <p className="mt-1 text-lg font-semibold tabular-nums">{a.runs24h > 0 ? formatSeconds(a.p50Ms) : "—"}</p>
                     <p className="text-xs text-muted-foreground">половина запитів швидша</p>
                   </div>
                   <div className="rounded-lg bg-muted/60 p-3">
                     <p className="text-xs text-muted-foreground">Повільні запити</p>
-                    <p className="mt-1 text-lg font-semibold tabular-nums">до {formatSeconds(a.p90Ms)}</p>
+                    <p className="mt-1 text-lg font-semibold tabular-nums">{a.runs24h > 0 ? `до ${formatSeconds(a.p90Ms)}` : "—"}</p>
                     <p className="text-xs text-muted-foreground">найповільніший 1 з 10</p>
                   </div>
                 </div>

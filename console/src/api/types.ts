@@ -41,12 +41,12 @@ export interface Approval {
   id: string;
   sessionId: string;
   agent: "booker" | "researcher" | "planner" | "general";
-  action: "booking.create" | "booking.cancel" | "refund.issue";
+  action: string; // "booking.create" | "booking.cancel" | "refund.issue" у моку; з бекенду — назва інструмента або дії
   summary: string;
   args: Record<string, string | number>;
   status: ApprovalStatus;
   requestedAt: string;
-  deadlineAt: string;
+  deadlineAt?: string; // бекенд дедлайнів не має: показується як «—»
   decidedBy?: string;
   reason?: string;
 }
@@ -197,7 +197,7 @@ export interface SearchHit {
 }
 
 // ---- Моніторинг: 60-хвилинна шкала стану і хронологія подій по компоненту ----
-export type HealthLevel = "ok" | "degraded" | "down"; // зелений / жовтий / червоний
+export type HealthLevel = "ok" | "degraded" | "down" | "nodata"; // зелений / жовтий / червоний / немає вимірів (сірий)
 export interface HealthMinute {
   ts: string; // початок хвилини
   level: HealthLevel;

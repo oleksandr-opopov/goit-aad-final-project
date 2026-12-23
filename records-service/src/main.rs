@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use fp_shared::bus::{self, QUALITY, QUALITY_SUBJECTS, TRAVEL, TRAVEL_SUBJECTS};
+use fp_shared::bus::{self, AUDIT, AUDIT_SUBJECTS, QUALITY, QUALITY_SUBJECTS, TRAVEL, TRAVEL_SUBJECTS};
 use records_service::{AppState, app, connect_pool, consumer};
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -31,6 +31,7 @@ async fn main() {
     bus::ensure_streams(&js).await.expect("streams");
     tokio::spawn(consumer::run(js.clone(), pool.clone(), TRAVEL, &TRAVEL_SUBJECTS, "records-travel"));
     tokio::spawn(consumer::run(js.clone(), pool.clone(), QUALITY, &QUALITY_SUBJECTS, "records-quality"));
+    tokio::spawn(consumer::run(js.clone(), pool.clone(), AUDIT, &AUDIT_SUBJECTS, "records-audit"));
 
     let bind = env("BIND", "0.0.0.0:8500");
     let listener = tokio::net::TcpListener::bind(&bind).await.expect("bind");

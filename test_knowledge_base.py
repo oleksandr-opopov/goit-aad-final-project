@@ -80,3 +80,19 @@ def test_search_drops_hits_just_beyond_threshold(monkeypatch):
     monkeypatch.setattr(kb, "get_collection", lambda: Fake())
     hits = kb.search("anything", top_k=2)
     assert [h["doc_id"] for h in hits] == ["near"]
+
+
+def test_list_documents_returns_all_stored_docs_sorted(collection):
+    docs = kb.list_documents()
+    assert [d["id"] for d in docs] == sorted(kb.DOCS)
+    assert {d["id"]: d["text"] for d in docs} == kb.DOCS
+
+
+def test_sync_upserts_deletes_and_replaces(collection):
+    kb.sync([{"id": "insurance", "text": "Schengen insurance must cover at least 30,000 EUR of medical costs."}], [], False)
+    assert collection.count() == 10
+    assert "30,000 EUR" in collection.get(ids=["insurance"], include=["documents"])["documents"][0]
+    kb.sync([], ["city-transit"], False)
+    assert collection.count() == 9
+    kb.sync([{"id": "only-one", "text": "A single replaced article with enough text."}], [], True)
+    assert [i for i in collection.get(include=[])["ids"]] == ["only-one"]

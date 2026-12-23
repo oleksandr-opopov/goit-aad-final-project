@@ -22,7 +22,10 @@ async fn main() {
         }
     };
     let bind = cfg.bind.clone();
-    let app = routes::router(routes::AppState::new(cfg));
+    let port = bind.rsplit(':').next().unwrap_or("8000").to_string();
+    let state = routes::AppState::new(cfg);
+    gateway::monitor::spawn_sampler(state.records.clone(), port);
+    let app = routes::router(state);
     let listener = tokio::net::TcpListener::bind(&bind).await.expect("bind gateway port");
     tracing::info!(bind = %bind, "gateway listening");
     axum::serve(listener, app).with_graceful_shutdown(shutdown()).await.expect("serve");

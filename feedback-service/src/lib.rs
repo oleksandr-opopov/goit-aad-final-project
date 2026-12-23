@@ -4,10 +4,10 @@ use std::{error::Error, pin::Pin, future::Future, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
 };
 use fp_shared::{auth::bearer_ok, bus::EventSink, envelope::Envelope};
 use serde::Deserialize;
@@ -95,7 +95,7 @@ struct FeedbackIn {
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
-        .route("/internal/v1/feedback", post(submit))
+        .route("/internal/v1/feedback", get(list).post(submit))
         .route("/internal/v1/feedback/{id}", get(read))
         .with_state(state)
 }
@@ -141,7 +141,7 @@ async fn submit(State(st): State<AppState>, headers: HeaderMap, Json(body): Json
     {
         return err(StatusCode::SERVICE_UNAVAILABLE, "db_unavailable");
     }
-    let submitted = Envelope::new("feedback.submitted", json!({"feedback_id": id, "session_id": body.session_id}));
+    let submitted = Envelope::keyed("feedback.submitted", &id.to_string(), json!({"feedback_id": id, "session_id": body.session_id}));
     if st.sink.publish("feedback.submitted", &submitted).await.is_err() {
         let _ = set_status(&st.pool, id, "event_pending").await;
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"status": "error", "code": "event_bus_unavailable",
@@ -162,7 +162,7 @@ async fn submit(State(st): State<AppState>, headers: HeaderMap, Json(body): Json
                 return err(StatusCode::SERVICE_UNAVAILABLE, "db_unavailable");
             }
             let _ = set_status(&st.pool, id, "scored").await;
-            let scored = Envelope::new("quality.scored", json!({"feedback_id": id, "score": q.score,
+            let scored = Envelope::keyed("quality.scored", &id.to_string(), json!({"feedback_id": id, "score": q.score,
                 "injection_suspected": q.injection_suspected}));
             if st.sink.publish("quality.scored", &scored).await.is_err() {
                 let _ = set_status(&st.pool, id, "event_pending").await;
@@ -177,6 +177,50 @@ async fn submit(State(st): State<AppState>, headers: HeaderMap, Json(body): Json
             (StatusCode::ACCEPTED, Json(json!({"feedback_id": id, "status": "quality_pending"}))).into_response()
         }
     }
+}
+
+#[derive(Deserialize)]
+struct ListQuery {
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+/// GET /internal/v1/feedback?limit=&offset= — відгуки від новіших до старіших з оцінкою (для адмін-консолі).
+/// Текст уже замаскований при збереженні; пояснення крю не віддається.
+async fn list(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<ListQuery>) -> Response {
+    if !authorized(&st, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    let offset = q.offset.unwrap_or(0).max(0);
+    let rows = match sqlx::query(
+        r#"SELECT f.id::text AS id, f.text, f.status, q.score,
+                  to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
+           FROM feedback f LEFT JOIN quality_scores q ON q.feedback_id = f.id
+           ORDER BY f.created_at DESC LIMIT $1 OFFSET $2"#,
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&st.pool)
+    .await
+    {
+        Ok(r) => r,
+        Err(_) => return err(StatusCode::SERVICE_UNAVAILABLE, "db_unavailable"),
+    };
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            let score: Option<i16> = r.get("score");
+            json!({
+                "id": r.get::<String, _>("id"),
+                "text": r.get::<String, _>("text"),
+                "status": r.get::<String, _>("status"),
+                "quality": score,
+                "created_at": r.get::<String, _>("created_at"),
+            })
+        })
+        .collect();
+    Json(json!({"items": items, "limit": limit, "offset": offset})).into_response()
 }
 
 async fn read(State(st): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
@@ -255,7 +299,7 @@ async fn settle(st: &AppState, id: Uuid, text: &str, session_id: Option<&str>, s
     let quality = match stored {
         Some(q) => q,
         None => {
-            let submitted = Envelope::new("feedback.submitted", json!({"feedback_id": id, "session_id": session_id}));
+            let submitted = Envelope::keyed("feedback.submitted", &id.to_string(), json!({"feedback_id": id, "session_id": session_id}));
             if st.sink.publish("feedback.submitted", &submitted).await.is_err() {
                 let _ = set_status(&st.pool, id, "event_pending").await;
                 return false;
@@ -285,7 +329,7 @@ async fn settle(st: &AppState, id: Uuid, text: &str, session_id: Option<&str>, s
             }
         }
     };
-    let scored = Envelope::new("quality.scored", json!({"feedback_id": id, "score": quality.score,
+    let scored = Envelope::keyed("quality.scored", &id.to_string(), json!({"feedback_id": id, "score": quality.score,
         "injection_suspected": quality.injection_suspected}));
     if st.sink.publish("quality.scored", &scored).await.is_err() {
         let _ = set_status(&st.pool, id, "event_pending").await;

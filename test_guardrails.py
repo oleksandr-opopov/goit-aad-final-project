@@ -89,6 +89,12 @@ def test_ten_digit_number_without_valid_checksum_not_ipn():
     assert mask_pii(text) == (text, [])
 
 
+def test_prices_and_booking_ids_not_masked():
+    # Сума, ціна за ніч, номер бронювання і час — не PII, хибного спрацювання бути не повинно
+    text = "BK-2026-0154, 97 800 EUR, 120 EUR за ніч, check-in 14:00, 3 ночі"
+    assert mask_pii(text) == (text, [])
+
+
 # ---------- T-303: tool guard ----------
 
 def test_supervisor_has_no_tools():

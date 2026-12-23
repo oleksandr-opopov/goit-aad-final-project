@@ -3,6 +3,7 @@ import { formatSeconds } from "@/lib/duration";
 import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
 import { api } from "../api/mock";
+import { fetchOrderStats, withOrderStats } from "../api/admin";
 import type { ChannelStat, GeoCountry, KbStats, LlmStats, Range, Summary } from "../api/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { GeoDrill } from "../components/GeoDrill";
@@ -52,9 +53,9 @@ export function StatsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.summary(range), api.llmStats(range), api.channelStats(range), api.geoTree(range)]).then(([s, l, c, g]) => {
+    Promise.all([api.summary(range), fetchOrderStats(range), api.llmStats(range), api.channelStats(range), api.geoTree(range)]).then(([demo, live, l, c, g]) => {
       if (cancelled) return;
-      setSummary(s);
+      setSummary(withOrderStats(demo, live));
       setLlm(l);
       setChannels(c);
       setGeo(g);
@@ -78,6 +79,11 @@ export function StatsPage() {
           </TabsList>
         </Tabs>
       </div>
+
+      <Alert>
+        <AlertTitle>Частково на живих даних</AlertTitle>
+        <AlertDescription>Замовлення, бюджет, середній чек, тренд і база знань — з records (статистика пошуків зберігається в records, пошук статей — ChromaDB). Географія, агенти і LLM, канали, клієнти й партнери ще на демо-даних: ці показники поки не записуються.</AlertDescription>
+      </Alert>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="gap-6">
         <div className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0 [&::-webkit-scrollbar]:hidden">

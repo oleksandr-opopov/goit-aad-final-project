@@ -1,46 +1,45 @@
-# Сервіси: мова, технології, роль
+# Сервіси
 
-Дата: 2026-12-22. Джерело: `compose.yaml`, `Cargo.toml`, `requirements*.txt`, `Dockerfile` кожного сервісу.
+Каталог сервісів стеку: мова, технології, порт, сховище, зв'язки. Залежності описано у файлах `requirements.txt` сервісів і `Cargo.toml` Rust-сервісів.
 
-**Правило вибору мови (уточнення замовника, 2026-12-22).** Агенти пишемо на Python: оркестрація LangGraph, MCP-сервер, CrewAI-крю, оцінки. Сервіси, бекенд, події, підписки і міжсервісні інтеграції можуть бути на будь-якій мові. Rust використано для шлюзу і сервісів даних. Це закриває питання Q-10.
+## 1. Сервіси агентів (Python)
 
-## 1. Агенти (Python)
-
-| Сервіс | Порт | Мова і технології | Що робить | Сховище | Зв'язок |
+| Сервіс | Порт | Технології | Функція | Сховище | Зв'язки |
 |---|---|---|---|---|---|
-| `orchestrator` | 8100 (internal) | Python 3.13, FastAPI, LangGraph 1.3.5, langchain 1.7.1, langchain-openai, langgraph-checkpoint-postgres 3.3.0, psycopg 3.3.10 | Супервізор і агенти planner, booker, researcher, general; HITL через `interrupt`/`Command(resume=...)` | PostgreSQL, схема `orchestrator`: checkpoints і outbox. SQLite лише для тестів | HTTP від gateway; MCP-клієнт до `mcp-travel`; HTTP до `crew-agents` і `partner-mock`; NATS (через outbox) |
-| `mcp-travel` | 8200 (internal) | Python 3.13, FastMCP (`mcp` 1.30.0), chromadb-клієнт 1.5.9 | MCP-сервер: 5 tools, 2 resources, 2 prompts | ChromaDB через `CHROMA_URL` | Викликається з `orchestrator` і `eval-runner` по MCP (streamable-http) |
-| `crew-agents` | 8300 (internal) | Python 3.13, FastAPI, CrewAI 1.15.54, адаптер `OpenCodeLLM` (BaseLLM) | Два крю: `researcher` (Retriever, Verifier; `POST /internal/v1/crew/research`, Q-08) і `quality` (Analyst, Arbiter; `POST /internal/v1/crew/quality`) | немає (без стану) | HTTP від `orchestrator` (research) і `feedback-service` (quality) |
-| `eval-runner` | — (job, профіль `jobs`) | Python 3.13, langchain 1.7.1, langsmith 0.18.2, httpx; образ `eval-runner/Dockerfile`, код у корені: `evals.py`, `red_team.py`, `eval_w5b.py` | SC-01…SC-07 evals і RT-01…RT-06 red-team; звіти JSON | файли `artifacts/` | `evals.py` і `red_team.py` ідуть через `gateway_pipeline` (у процесі, не через HTTP gateway); `eval_w5b.py` — HTTP до `gateway` |
+| orchestrator | 8100 | Python 3.13, FastAPI, LangGraph, LangChain, langgraph-checkpoint-postgres, psycopg | граф MAS, HITL, outbox, трасування | PostgreSQL, схема `orchestrator` | приймає запити від gateway; викликає mcp-travel, crew-agents, partner-mock; публікує події через outbox; мережі `internal`, `egress`, `obs` |
+| mcp-travel | 8200 | Python 3.13, FastMCP (`mcp` 1.30), клієнт ChromaDB | MCP-сервер: 5 tools, 2 resources, 2 prompts | ChromaDB (`travel_kb`) | приймає виклики від orchestrator і eval-runner |
+| crew-agents | 8300 | Python 3.13, FastAPI, CrewAI 1.15.54 | крю `researcher` (retriever, verifier) і `quality` (analyst, arbiter) | немає | приймає від orchestrator і feedback-service; викликає mcp-travel |
+| weather-service | 8700 | Python 3.13, FastAPI, httpx | погода: геокодування і прогноз Open-Meteo, кеш 15 хвилин | пам'ять процесу | приймає від mcp-travel; мережі `internal` і `egress` |
+| eval-runner | немає | Python 3.13, langchain, httpx | прогони `evals.py`, `red_team.py`, `eval_w5b.py` | том `eval-results` | викликає gateway (через HTTP) або pipeline (у процесі) |
 
-Допоміжний Python-код у корені (`mas_langgraph.py`, `hitl.py`, `guardrails.py`, `event_outbox.py`, `checkpointing.py`, `knowledge_base.py`) використовується `orchestrator` і `mcp-travel`. Окремий `mas_crewai.py` — бонус BN2.
+## 2. Сервіси шлюзу, даних і подій (Rust)
 
-## 2. Сервіси даних, шлюз і події (Rust)
-
-| Сервіс | Порт | Мова і технології | Що робить | Сховище | Зв'язок |
+| Сервіс | Порт | Технології | Функція | Сховище | Зв'язки |
 |---|---|---|---|---|---|
-| `gateway` | 8000 (`127.0.0.1` на хості) | Rust, axum 0.8, reqwest 0.13, tokio, serde | Публічна точка входу: X-API-Key, input/output guard, rate limit, проксі до `orchestrator` | немає | HTTP від клієнта; HTTP до `orchestrator` |
-| `records-service` | 8500 (internal) | Rust, axum 0.8, sqlx 0.9 (PostgreSQL), async-nats 0.53, tokio | Проєкція бронювань і платежів; дедуплікація подій за `event_id` | PostgreSQL, схема `records` (`bookings`, `payments`, `events_seen`, …) | споживає NATS JetStream `TRAVEL`/`QUALITY`; HTTP від `orchestrator` |
-| `feedback-service` | 8600 (internal) | Rust, axum 0.8, sqlx 0.9 (PostgreSQL), async-nats 0.53, reqwest | Відгуки і оцінки якості; статуси `submitted`, `event_pending`, `quality_pending`, `scored` | PostgreSQL, схема `feedback` | NATS: публікує `feedback.submitted` і `quality.scored` (споживача в сервісі немає); HTTP до `crew-agents` (quality-крю); HTTP від `gateway` |
-| `partner-mock` | 8400 (internal) | Rust, axum 0.8, tokio, serde | Імітація партнерського API бронювання, оплати і верифікації | пам'ять процесу | HTTP від `orchestrator` |
-| `shared` | — (бібліотека) | Rust, async-nats 0.53, serde, tokio | Спільні типи подій і клієнт NATS (крейт `fp-shared`) | — | — |
+| gateway | 8000 (лише 127.0.0.1) | Rust, axum 0.8, reqwest, tokio | публічний вхід, ключі, guards, rate limit, адмін-API для консолі | немає | приймає від клієнтів; викликає orchestrator, records-service (адмін-читання і дії консолі), feedback-service |
+| records-service | 8500 | Rust, axum 0.8, sqlx 0.9, async-nats | проєкція подій: бронювання, платежі, аудит, клієнти, база знань, журнал пошуку, ролі консолі | PostgreSQL, схема `records` | споживає NATS `TRAVEL`, `QUALITY`, `AUDIT`; приймає HTTP від gateway |
+| feedback-service | 8600 | Rust, axum 0.8, sqlx 0.9, async-nats, reqwest | відгуки, оцінка якості, публікація подій | PostgreSQL, схема `feedback` | викликає crew-agents (quality); публікує `feedback.submitted` і `quality.scored` |
+| partner-mock | 8400 | Rust, axum 0.8, tokio | імітація партнера: бронювання, оплата, верифікація, відстеження | пам'ять процесу | приймає від orchestrator; публікує `payment.status.changed` |
+| shared | бібліотека | Rust | конверт подій, клієнт NATS, маскування PII, авторизація, перевірка здоров'я | немає | використовують gateway, records-service, feedback-service, partner-mock |
 
 ## 3. Інфраструктура (образи без власного коду)
 
-| Сервіс | Образ | Роль |
+| Сервіс | Образ | Функція |
 |---|---|---|
-| `records-db` | `postgres:16-alpine` | Основне сховище операцій: схеми `records`, `feedback`, `orchestrator`; ролі `records_svc`, `feedback_svc`, `orchestrator_svc` |
-| `nats` | `nats:2.10-alpine` | Брокер подій, JetStream (стріми `TRAVEL`, `QUALITY`) |
-| `chroma-db` | `chromadb/chroma:1.5.9` | Векторна база для knowledge base (колекція `travel_kb`) |
+| records-db | `postgres:16-alpine` | сховище операцій: схеми `records`, `feedback`, `orchestrator`; окремі ролі для кожного сервісу |
+| nats | `nats:2.10-alpine` | брокер подій JetStream |
+| chroma-db | `chromadb/chroma:1.5.9` | векторна база знань для RAG |
+| langfuse-web, langfuse-worker | образи Langfuse | трасування агентів і інтерфейс |
+| langfuse-postgres, langfuse-clickhouse, langfuse-redis, langfuse-minio | образи Langfuse | сховища Langfuse |
 
 ## 4. Потоки подій і даних
 
-- Бронювання: `gateway` → `orchestrator` (HITL) → `partner-mock` → `orchestrator.outbox` → NATS `booking.*` / `verification.*` → `records-service` (`records.bookings`).
-- Відгуки: `gateway` → `feedback-service` → `crew-agents` (quality-крю) → NATS `quality.scored` → `records-service` (стрім `QUALITY`).
-- Знання: `orchestrator` → `mcp-travel` (`search_knowledge`) → ChromaDB.
-- Оцінка: `evals.py` і `red_team.py` ідуть через `gateway_pipeline`; трасування всіх агентів і крю — LangSmith (`fp-travel-mas`).
+| Потік | Шлях |
+|---|---|
+| Бронювання | gateway → orchestrator (HITL) → partner-mock → outbox orchestrator → NATS `booking.*` і `verification.*` → records-service |
+| Оплата | partner-mock → NATS `payment.status.changed` → records-service |
+| Відгук | gateway → feedback-service → crew-agents (quality) → NATS `quality.scored` → records-service |
+| База знань | orchestrator → mcp-travel (`search_knowledge`) → ChromaDB; адміністратор змінює статті через records-service і синхронізує індекс |
+| Аудит | orchestrator → outbox → NATS `audit.event` → records-service (`audit_events`) |
 
-## 5. Що змінилося відносно початкового плану
-
-- Рекомендація Q-10 була «лише Python», а фактично gateway і сервіси даних написані на Rust. Уточнення замовника (мова сервісів вільна, агенти на Python) узгоджує це з вимогами; Q-10 закрито.
-- Стан оркестратора переведено з SQLite на PostgreSQL (див. Q-19).
+Деталі подій: [PROTOCOLS.md](PROTOCOLS.md) §10.

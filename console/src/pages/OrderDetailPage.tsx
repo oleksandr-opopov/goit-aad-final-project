@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CheckIcon, CircleAlertIcon } from "lucide-react";
 import { api } from "../api/mock";
+import { fetchOrder } from "../api/admin";
 import type { Approval, Order } from "../api/types";
 import { StatusTag } from "../components/StatusTag";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,7 +67,7 @@ export function OrderDetailPage() {
     // Моніторинг у реальному часі: опитування кожні 5 с до появи SSE з gateway (DESIGN.md §6).
     let cancelled = false;
     const load = async () => {
-      const o = await api.getOrder(id);
+      const o = await fetchOrder(id);
       if (cancelled) return;
       setOrder(o);
       setUpdated(new Date().toLocaleTimeString("uk-UA", zoneOpt()));
@@ -111,7 +112,7 @@ export function OrderDetailPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">{order.id} · {order.hotel}</CardTitle>
+          <CardTitle className="text-xl">{order.id} · {order.hotel || order.city}</CardTitle>
           <CardDescription>Стан з партнера · оновлено {updated}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
@@ -151,8 +152,8 @@ export function OrderDetailPage() {
               <div><dt className="text-muted-foreground">Відстеження</dt><dd className="mt-1"><StatusTag kind="tracking" value={order.tracking} /></dd></div>
               <div><dt className="text-muted-foreground">Стан бронювання</dt><dd className="mt-1"><StatusTag kind="state" value={order.state} /></dd></div>
               <div><dt className="text-muted-foreground">Сума</dt><dd className="mt-1"><Money eur={order.totalEur} currency={order.currency} className="items-start" /></dd></div>
-              <div><dt className="text-muted-foreground">Запит</dt><dd className="mt-1"><Badge variant="outline" className="font-mono">{order.requestId}</Badge></dd></div>
-              <div><dt className="text-muted-foreground">Клієнт</dt><dd className="mt-1"><Link className="underline-offset-4 hover:underline" to={`/customers/${order.customerId}`}>{order.customerId}</Link></dd></div>
+              <div><dt className="text-muted-foreground">Запит</dt><dd className="mt-1"><Badge variant="outline" className="max-w-full truncate font-mono" title={order.requestId}>{order.requestId}</Badge></dd></div>
+              <div><dt className="text-muted-foreground">Клієнт</dt><dd className="mt-1">{order.customerId ? <Link className="underline-offset-4 hover:underline" to={`/customers/${order.customerId}`}>{order.customerId}</Link> : "—"}</dd></div>
             </dl>
           </CardContent>
         </Card>

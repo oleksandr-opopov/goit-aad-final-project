@@ -16,6 +16,9 @@ pub const TRAVEL_SUBJECTS: [&str; 4] = [
     "verification.step.completed",
 ];
 pub const QUALITY_SUBJECTS: [&str; 2] = ["feedback.submitted", "quality.scored"];
+/// Аудит дій клієнтів, агентів і погоджувачів (окремий потік, щоб не міняти TRAVEL).
+pub const AUDIT: &str = "AUDIT";
+pub const AUDIT_SUBJECTS: [&str; 1] = ["audit.event"];
 /// Після стількох доставок повідомлення переходить у `<subject>.dead` (TZ §8).
 pub const MAX_DELIVER: i64 = 5;
 
@@ -26,7 +29,11 @@ pub async fn connect(url: &str) -> BusResult<jetstream::Context> {
 
 /// Створює (або знаходить) обидва потоки. Конфіг однаковий у всіх сервісах, тож повторний виклик безпечний.
 pub async fn ensure_streams(js: &jetstream::Context) -> BusResult<()> {
-    for (name, subjects) in [(TRAVEL, &TRAVEL_SUBJECTS[..]), (QUALITY, &QUALITY_SUBJECTS[..])] {
+    for (name, subjects) in [
+        (TRAVEL, &TRAVEL_SUBJECTS[..]),
+        (QUALITY, &QUALITY_SUBJECTS[..]),
+        (AUDIT, &AUDIT_SUBJECTS[..]),
+    ] {
         let mut all: Vec<String> = subjects.iter().map(|s| s.to_string()).collect();
         all.extend(subjects.iter().map(|s| format!("{s}.dead")));
         js.get_or_create_stream(stream::Config { name: name.to_string(), subjects: all, ..Default::default() })

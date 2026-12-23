@@ -22,11 +22,32 @@ impl Envelope {
             data,
         }
     }
+
+    /// Детермінований `event_id` (UUID v5) за типом події і бізнес-ключем.
+    /// Повторна публікація тієї самої події після збою дає той самий ID, тож дедуплікація в records відсіює дубль (RES-14).
+    pub fn keyed(event_type: &str, business_key: &str, data: Value) -> Self {
+        let namespace = Uuid::new_v5(&Uuid::NAMESPACE_URL, b"fp-travel.events");
+        Self {
+            event_id: Uuid::new_v5(&namespace, format!("{event_type}:{business_key}").as_bytes()),
+            event_type: event_type.to_string(),
+            produced_at: chrono::Utc::now().to_rfc3339(),
+            data,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyed_event_id_is_stable_per_business_key() {
+        let a = Envelope::keyed("feedback.submitted", "f-1", serde_json::json!({}));
+        let b = Envelope::keyed("feedback.submitted", "f-1", serde_json::json!({}));
+        let c = Envelope::keyed("quality.scored", "f-1", serde_json::json!({}));
+        assert_eq!(a.event_id, b.event_id);
+        assert_ne!(a.event_id, c.event_id);
+    }
 
     #[test]
     fn roundtrip_keeps_event_id_and_type() {

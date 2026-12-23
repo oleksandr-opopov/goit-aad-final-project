@@ -67,11 +67,20 @@ class EventOutbox:
             self._db.commit()
             return row_id
 
-    def pending(self, limit: int = 100) -> list[tuple[int, str, bytes]]:
+    def pending(self, limit: int = 100, *, only: str | None = None, skip: str | None = None) -> list[tuple[int, str, bytes]]:
+        """Очікують доставки. only/skip фільтрують за subject: релеї різних потоків ділять одну таблицю без подвійної відправки."""
+        where, params = "state = 'pending'", []
+        if only is not None:
+            where += " AND subject = ?"
+            params.append(only)
+        if skip is not None:
+            where += " AND subject <> ?"
+            params.append(skip)
+        params.append(limit)
         with self._lock:
             rows = self._db.execute(
-                self._sql("SELECT id, subject, body FROM outbox WHERE state = 'pending' ORDER BY id LIMIT ?"),
-                (limit,)).fetchall()
+                self._sql(f"SELECT id, subject, body FROM outbox WHERE {where} ORDER BY id LIMIT ?"),
+                tuple(params)).fetchall()
             return [(int(r[0]), str(r[1]), bytes(r[2])) for r in rows]
 
     def mark_sent(self, row_id: int) -> None:

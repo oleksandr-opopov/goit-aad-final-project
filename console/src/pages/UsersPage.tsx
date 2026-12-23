@@ -9,17 +9,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import { CheckIcon } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
-import { accessVersion, effectivePermissions, grantsOf, listRoles, roleMfa, roleOfUser, subscribeAccess, usersWithRole } from "../auth/access";
+import { accessVersion, effectivePermissions, grantsOf, listRoles, listUsers, roleMfa, roleOfUser, subscribeAccess, usersWithRole } from "../auth/access";
 import { PERMISSION_CATALOG, PERMISSION_GROUPS, PERMISSIONS, type Permission, type RoleDef } from "../auth/roles";
-import { SEED_USERS, type SeedUser } from "../auth/users";
+import type { ConsoleUser } from "../api/admin";
 import { api } from "../api/mock";
 import { ReasonDialog } from "../components/ReasonDialog";
 import { PermissionChecklist } from "../components/PermissionChecklist";
 import { RoleEditorDialog } from "../components/RoleEditorDialog";
 
 type Pending =
-  | { kind: "role"; user: SeedUser; roleId: string }
-  | { kind: "grants"; user: SeedUser; draft: Permission[] }
+  | { kind: "role"; user: ConsoleUser; roleId: string }
+  | { kind: "grants"; user: ConsoleUser; draft: Permission[] }
   | { kind: "delete"; role: RoleDef }
   | null;
 
@@ -35,7 +35,7 @@ export function UsersPage() {
   const [pending, setPending] = useState<Pending>(null);
   const [editing, setEditing] = useState<{ role: RoleDef | null } | null>(null);
 
-  const askGrants = (user: SeedUser) => {
+  const askGrants = (user: ConsoleUser) => {
     const draft = effectivePermissions(user.id);
     setPending({ kind: "grants", user, draft });
   };
@@ -97,7 +97,7 @@ export function UsersPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {SEED_USERS.map((u) => {
+                {listUsers().map((u) => {
                   const rid = roleOfUser(u.id);
                   const g = grantsOf(u.id);
                   const mfa = roleMfa(rid);

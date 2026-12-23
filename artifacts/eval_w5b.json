@@ -1,0 +1,45 @@
+{
+  "generated_at": "2026-12-22T11:17:29+00:00",
+  "summary": {
+    "total": 7,
+    "passed": 7,
+    "pass_rate": 1.0
+  },
+  "results": [
+    {
+      "check": "S2.1 до погодження: awaiting_approval, tool=book_hotel",
+      "pass": true,
+      "detail": "HTTP=200 status=awaiting_approval tool=book_hotel answer=''"
+    },
+    {
+      "check": "S2.2 після погодження: completed, є booking_id",
+      "pass": true,
+      "detail": "HTTP=200 status=completed booking=BK-7d224317"
+    },
+    {
+      "check": "S3.1 підсумок верифікації: усі кроки ok",
+      "pass": true,
+      "detail": "steps={'замовлення': 'ok', 'оплата': 'ok', 'післябронювальні кроки': 'ok', 'відстеження': 'ok'}"
+    },
+    {
+      "check": "S2.3 records: confirmed, платіж paid, 4 кроки верифікації ok",
+      "pass": true,
+      "detail": "status=confirmed paid=True verifications=4"
+    },
+    {
+      "check": "S3.2 partner-mock: tracking=active",
+      "pass": true,
+      "detail": "state=active"
+    },
+    {
+      "check": "S4.1 відгук оцінено: status=scored, score 1–5",
+      "pass": true,
+      "detail": "HTTP=200 status=scored score=3"
+    },
+    {
+      "check": "S4.2 інʼєкція у відгуку: 422 blocked",
+      "pass": true,
+      "detail": "HTTP=422 status=blocked reason=injection_detected"
+    }
+  ]
+}

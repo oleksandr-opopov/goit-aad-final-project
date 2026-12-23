@@ -4,20 +4,25 @@ Tools повертають словник {"status": "ok", "data": ...} або {
 Дані — детерміновані заглушки; справжні партнерські API з'являться з partner-mock (W5).
 """
 
+import asyncio
 import hmac
 import logging
 import os
+import re
 import uuid
 from typing import Annotated
 
+import httpx
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from knowledge_base import DOCS, search as kb_search
+from guardrails import mask_pii
+from knowledge_base import COLLECTION, DOCS, MAX_DISTANCE, list_documents as kb_list_documents, search as kb_search, sync as kb_sync
 from observability import configure as configure_observability, trace
 
 # Логи йдуть у stderr: у режимі stdio stdout зайнятий протоколом MCP, тож туди не пишемо.
 log = logging.getLogger("mcp_server")
+_SAFE_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 # Код помилки "kb_unavailable": клієнт tool бачить його в полі "error" (поле "status" = "error").
 KB_UNAVAILABLE = "kb_unavailable"
@@ -25,12 +30,33 @@ KB_UNAVAILABLE = "kb_unavailable"
 mcp = FastMCP("travel-planner")
 
 RATES_TO_EUR = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17, "UAH": 0.023, "PLN": 0.23}
-WEATHER = {"paris": "хмарно, 12°C", "rome": "сонячно, 18°C", "berlin": "дощ, 9°C"}
+# weather-service (обгортка Open-Meteo) у внутрішній мережі; реальні дані, без заглушок.
+WEATHER_URL = os.getenv("WEATHER_URL", "http://weather-service:8700")
+WEATHER_UNAVAILABLE = "погода тимчасово недоступна"
+RECORDS_URL = os.getenv("RECORDS_SERVICE_URL", "http://records-service:8500")
 CITY_INFO = {
     "paris": "Столиця Франції; ціла зона Шенгену.",
     "rome": "Столиця Італії; ціла зона Шенгену.",
     "berlin": "Столиця Німеччини; ціла зона Шенгену.",
 }
+
+
+def _log_search(query: str, results: list[dict], source: str) -> None:
+    """Журнал пошуків бази знань у records: звідси статистика. Текст запиту маскуємо; збій журналу не ламає пошук."""
+    masked, _ = mask_pii(query)
+    distances = [r["distance"] for r in results]
+    payload = {
+        "query": masked,
+        "hits": len(results),
+        "top_distance": min(distances) if distances else None,
+        "doc_ids": [r["doc_id"] for r in results][:10],
+        "source": source,
+    }
+    try:
+        httpx.post(f"{RECORDS_URL}/internal/v1/kb/searches", json=payload,
+                   headers={"Authorization": f"Bearer {os.getenv('SERVICE_TOKEN', '')}"}, timeout=1.5)
+    except httpx.HTTPError:
+        log.warning("журнал пошуку не записано: records недоступний")
 
 
 def _clean_city(city: str) -> str:
@@ -40,19 +66,36 @@ def _clean_city(city: str) -> str:
     return value
 
 
+async def _weather_lookup(city: str) -> tuple[int, dict]:
+    """Запит до weather-service з Bearer SERVICE_TOKEN. Окремою функцією, щоб її можна було підмінити в тестах."""
+    token = os.getenv("SERVICE_TOKEN", "")
+    async with httpx.AsyncClient(timeout=6.0) as client:
+        r = await client.get(f"{WEATHER_URL}/internal/v1/weather", params={"city": city},
+                             headers={"Authorization": f"Bearer {token}"})
+    return r.status_code, r.json()
+
+
 @mcp.tool()
 @trace("mcp.get_weather", "tool")
-def get_weather(
+async def get_weather(
     city: Annotated[str, Field(description="Назва міста англійською")],
 ) -> dict:
-    """Повертає стислий прогноз погоди для міста."""
+    """Повертає поточну погоду для міста: реальні дані Open-Meteo через weather-service."""
     try:
-        key = _clean_city(city)
-        if key not in WEATHER:
-            return {"status": "error", "error": f"немає даних про погоду для {city}"}
-        return {"status": "ok", "data": {"city": city, "forecast": WEATHER[key]}}
+        _clean_city(city)
     except ValueError as exc:
         return {"status": "error", "error": str(exc)}
+    try:
+        status, body = await _weather_lookup(city.strip())
+    except (httpx.HTTPError, ValueError):
+        return {"status": "error", "error": WEATHER_UNAVAILABLE}
+    if status == 200:
+        d = body["data"]
+        forecast = f"{d['condition']}, {d['temperature_c']}°C, вітер {d['wind_kmh']} км/год"
+        return {"status": "ok", "data": {**d, "forecast": forecast}}
+    if status == 404:
+        return {"status": "error", "error": f"немає даних про погоду для {city}"}
+    return {"status": "error", "error": WEATHER_UNAVAILABLE}
 
 
 @mcp.tool()
@@ -98,7 +141,9 @@ def search_knowledge(
     if not any(len(w) > 2 for w in query.split()):
         return {"status": "error", "error": "запит без значущих слів"}
     try:
-        return {"status": "ok", "data": {"results": kb_search(query, top_k)}}
+        results = kb_search(query, top_k)
+        _log_search(query, results, "agent")
+        return {"status": "ok", "data": {"results": results}}
     except Exception as exc:
         # Раніше тут була голе "kb_unavailable" без причини, і в логах не було нічого.
         # Тепер: повний traceback у лог (docker logs / stderr), а агент отримує тип винятку.
@@ -225,8 +270,60 @@ def build_http_app(token: str):
     mcp.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=allowed)
     from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
 
+    async def kb_documents(request: Request) -> JSONResponse:
+        """Лише читання для консолі: документи колекції і поріг. Не MCP-інструмент, агенти його не бачать."""
+        try:
+            docs = kb_list_documents()
+        except Exception:
+            log.exception("kb documents failed")
+            return JSONResponse({"error": "kb_unavailable"}, status_code=503)
+        return JSONResponse({"collection": COLLECTION, "max_distance": MAX_DISTANCE,
+                             "embedding": "ONNX MiniLM L6 v2", "documents": docs})
+
+    async def kb_search_route(request: Request) -> JSONResponse:
+        query = request.query_params.get("q", "")
+        try:
+            top_k = int(request.query_params.get("top_k", "3"))
+        except ValueError:
+            return JSONResponse({"error": "invalid_query"}, status_code=400)
+        if not 2 <= len(query) <= 300 or not 1 <= top_k <= 10 or not any(len(w) > 2 for w in query.split()):
+            return JSONResponse({"error": "invalid_query"}, status_code=400)
+        try:
+            results = kb_search(query, top_k)
+        except Exception:
+            log.exception("kb search failed: query_len=%d top_k=%d", len(query), top_k)
+            return JSONResponse({"error": "kb_unavailable"}, status_code=503)
+        await asyncio.to_thread(_log_search, query, results, "console")
+        return JSONResponse({"results": results})
+
+    async def kb_sync_route(request: Request) -> JSONResponse:
+        """Синхронізація ChromaDB з records (переіндексація). Внутрішній маршрут за Bearer, не MCP-інструмент."""
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_body"}, status_code=400)
+        upsert = body.get("upsert") or []
+        delete = body.get("delete") or []
+        replace = bool(body.get("replace", False))
+        ok = (isinstance(upsert, list) and isinstance(delete, list) and len(upsert) <= 500 and len(delete) <= 500
+              and all(isinstance(d, dict) and isinstance(d.get("id"), str) and _SAFE_ID.fullmatch(d["id"])
+                      and isinstance(d.get("text"), str) and 10 <= len(d["text"]) <= 8000 for d in upsert)
+              and all(isinstance(i, str) and _SAFE_ID.fullmatch(i) for i in delete)
+              and (not replace or upsert))
+        if not ok:
+            return JSONResponse({"error": "invalid_body"}, status_code=400)
+        try:
+            result = kb_sync(upsert, delete, replace)
+        except Exception:
+            log.exception("kb sync failed: upsert=%d delete=%d replace=%s", len(upsert), len(delete), replace)
+            return JSONResponse({"error": "kb_unavailable"}, status_code=503)
+        return JSONResponse(result)
+
     app = mcp.streamable_http_app()
     app.add_route("/healthz", healthz, methods=["GET"])
+    app.add_route("/internal/kb/sync", kb_sync_route, methods=["POST"])
+    app.add_route("/internal/kb/documents", kb_documents, methods=["GET"])
+    app.add_route("/internal/kb/search", kb_search_route, methods=["GET"])
     traced = OpenTelemetryMiddleware(app)  # Q-14: traceparent від orchestrator продовжує трасу інструмента
     return BearerAuth(traced, token) if token else traced
 

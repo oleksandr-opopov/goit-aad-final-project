@@ -1,90 +1,50 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { deleteRole, effectivePermissions, resetAccess, roleOfUser, saveRole, setUserGrants, setUserRole } from "./access";
-import { BASE_ROLES, PERMISSION_CATALOG, PERMISSIONS, can, type Permission } from "./roles";
+import type { ConsoleRole, ConsoleUser } from "../api/admin";
+import { canUser, effectivePermissions, grantsOf, listUsers, resetAccess, roleOfUser, roleTitle, setAccessForTest, toRoleDef, usersWithRole } from "./access";
 
 afterEach(() => resetAccess());
 
-const perms = (id: string) => BASE_ROLES.find((r) => r.id === id)!.permissions;
-
-describe("межі базових ролей", () => {
-  it("куратор KB бачить лише агентів з KB, а не всіх", () => {
-    expect(can("kb_curator", "agents:kb")).toBe(true);
-    expect(can("kb_curator", "agents:read")).toBe(false);
-  });
-
-  it("підтримка не бачить погоджень агентів", () => {
-    expect(can("support", "approvals:read")).toBe(false);
-    expect(can("support", "customers:pii_reveal")).toBe(true);
-  });
-
-  it("технічна підтримка перезапускає і бекапить, але не відновлює і не бачить клієнтів", () => {
-    expect(can("tech_support", "services:restart")).toBe(true);
-    expect(can("tech_support", "kb:reindex_all")).toBe(true);
-    expect(can("tech_support", "backups:create")).toBe(true);
-    expect(can("tech_support", "backups:restore")).toBe(false);
-    expect(can("tech_support", "customers:read")).toBe(false);
-    expect(can("tech_support", "approvals:decide")).toBe(false);
-  });
-
-  it("відновлювати бекап може лише адміністратор", () => {
-    const holders = BASE_ROLES.filter((r) => r.permissions.includes("backups:restore")).map((r) => r.id);
-    expect(holders).toEqual(["admin"]);
-  });
-
-  it("аналітик не бачить замовлень і клієнтів", () => {
-    expect(perms("analyst")).not.toContain("orders:read");
-    expect(perms("analyst")).not.toContain("customers:read");
-  });
-
-  it("усі права в ролях існують у каталозі", () => {
-    const known = new Set<string>(PERMISSION_CATALOG.map((p) => p.id));
-    for (const r of BASE_ROLES) for (const p of r.permissions) expect(known.has(p)).toBe(true);
-  });
-
-  it("адміністратор має всі права", () => {
-    expect(effectivePermissions("u-admin").sort()).toEqual([...PERMISSIONS].sort());
-  });
+const role = (over: Partial<ConsoleRole>): ConsoleRole => ({
+  id: "support", title: "Підтримка", duties: "Відповідає клієнтам і веде звернення", permissions: ["orders:read"], mfa: false,
+  builtin: true, updated_at: "", updated_by: "system", ...over,
 });
 
-describe("власні ролі і окремі права", () => {
-  it("створена роль призначається, дає свої права і не видаляється, поки в ній є люди", () => {
-    const created = saveRole({ title: "Тестова роль", duties: "Перевіряє лише замовлення", permissions: ["orders:read"], mfa: false });
-    expect(created.ok).toBe(true);
-    const id = created.ok ? created.id! : "";
-    expect(setUserRole("u-sup", id).ok).toBe(true);
-    expect(effectivePermissions("u-sup")).toEqual(["orders:read"]);
-    expect(deleteRole(id).ok).toBe(false);
-    expect(setUserRole("u-sup", "support").ok).toBe(true);
-    expect(deleteRole(id).ok).toBe(true);
+const user = (over: Partial<ConsoleUser>): ConsoleUser => ({
+  id: "u-sup", name: "Оксана", email: "s@fp.test", role_id: "support", role_title: "Підтримка", role_mfa: false, active: true,
+  has_mfa: false, grants: { add: [], remove: [] }, permissions: ["orders:read"], updated_at: "", updated_by: "system", ...over,
+});
+
+describe("сховище доступів (дзеркало records)", () => {
+  it("права беруться з відповіді сервера, а не рахуються в браузері", () => {
+    // Сервер каже: є додане право і немає права з ролі. Клієнт не повинен це виправляти.
+    setAccessForTest([role({})], [user({ permissions: ["approvals:read"] })]);
+    expect(effectivePermissions("u-sup")).toEqual(["approvals:read"]);
+    expect(canUser("u-sup", "orders:read")).toBe(false);
+    expect(canUser("u-sup", "approvals:read")).toBe(true);
   });
 
-  it("окреме право додається і забирається поверх ролі", () => {
-    expect(setUserGrants("u-sup", ["approvals:read"], []).ok).toBe(true);
-    expect(effectivePermissions("u-sup")).toContain("approvals:read");
-    expect(setUserGrants("u-sup", [], ["customers:read"]).ok).toBe(true);
-    expect(effectivePermissions("u-sup")).not.toContain("customers:read");
+  it("роль і призначення — з кешу, невідомий користувач без прав", () => {
+    setAccessForTest([role({})], [user({})]);
+    expect(roleOfUser("u-sup")).toBe("support");
+    expect(roleTitle("support")).toBe("Підтримка");
+    expect(usersWithRole("support")).toEqual(["u-sup"]);
+    expect(effectivePermissions("nobody")).toEqual([]);
+    expect(canUser(undefined, "orders:read")).toBe(false);
   });
 
-  it("адміністратора не можна зробити без права керувати доступами", () => {
-    const r = setUserRole("u-admin", "ops");
-    expect(r.ok).toBe(false);
-    expect(roleOfUser("u-admin")).toBe("admin");
+  it("окремі додані й забрані права видно з grants", () => {
+    setAccessForTest([role({})], [user({ grants: { add: ["approvals:read"], remove: ["orders:read"] } })]);
+    expect(grantsOf("u-sup")).toEqual({ add: ["approvals:read"], remove: ["orders:read"] });
   });
 
-  it("роль адміністратора не редагується", () => {
-    const r = saveRole({ id: "admin", title: "Адмін", duties: "Нічого не робить зовсім", permissions: [], mfa: false });
-    expect(r.ok).toBe(false);
+  it("неізвісні права з сервера відкидаються клієнтом", () => {
+    const def = toRoleDef(role({ permissions: ["orders:read", "root:all"] }));
+    expect(def.permissions).toEqual(["orders:read"]);
+    expect(def.builtIn).toBe(true);
   });
 
-  it("назва і обов'язки обов'язкові", () => {
-    expect(saveRole({ title: "А", duties: "достатньо довгий опис", permissions: [], mfa: false }).ok).toBe(false);
-    expect(saveRole({ title: "Роль", duties: "коротко", permissions: [], mfa: false }).ok).toBe(false);
-  });
-
-  it("зміна базової ролі зберігається і не чіпає адміністратора", () => {
-    const r = saveRole({ id: "analyst", title: "Аналітик якості", duties: "Оцінює якість відповідей агентів", permissions: ["agents:read", "feedback:read"], mfa: false });
-    expect(r.ok).toBe(true);
-    expect(effectivePermissions("u-an").sort()).toEqual(["agents:read", "feedback:read"].sort() as Permission[]);
-    expect(effectivePermissions("u-admin")).toHaveLength(PERMISSIONS.length);
+  it("список користувачів береться з кешу", () => {
+    setAccessForTest([role({})], [user({}), user({ id: "u-x", name: "Інший" })]);
+    expect(listUsers().map((u) => u.id)).toEqual(["u-sup", "u-x"]);
   });
 });

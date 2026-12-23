@@ -2,8 +2,8 @@ import { zoneOpt } from "@/lib/time";
 import type { HealthLevel, HealthMinute } from "../api/types";
 import { cn } from "@/lib/utils";
 
-export const HEALTH_LABEL: Record<HealthLevel, string> = { ok: "Працює", degraded: "Деградація", down: "Недоступний" };
-const TONE: Record<HealthLevel, string> = { ok: "bg-health-ok", degraded: "bg-health-degraded", down: "bg-health-down" };
+export const HEALTH_LABEL: Record<HealthLevel, string> = { ok: "Працює", degraded: "Деградація", down: "Недоступний", nodata: "Немає даних" };
+const TONE: Record<HealthLevel, string> = { ok: "bg-health-ok", degraded: "bg-health-degraded", down: "bg-health-down", nodata: "bg-muted" };
 
 const time = (ts: string) => new Date(ts).toLocaleTimeString("uk-UA", { ...zoneOpt(), hour: "2-digit", minute: "2-digit" });
 

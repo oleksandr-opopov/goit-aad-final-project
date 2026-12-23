@@ -3,7 +3,6 @@ import { loginSchema, mfaSchema, lockRemainingMs, PASSWORD_MIN } from "./auth/va
 import { can, PERMISSIONS, BASE_ROLES } from "./auth/roles";
 import { maskEmail, maskPhone } from "./api/mock";
 import { sha256Hex } from "./auth/hash";
-import { SEED_USERS } from "./auth/users";
 
 describe("форма входу: правила zod", () => {
   it("відхиляє порожній email і невалідний формат", () => {
@@ -64,10 +63,6 @@ describe("ролі і права", () => {
   it("ролі з другим фактором — admin, operator, ops, tech_support", () => {
     const withMfa = BASE_ROLES.filter((r) => r.mfa).map((r) => r.id).sort();
     expect(withMfa).toEqual(["admin", "operator", "ops", "tech_support"]);
-  });
-
-  it("кожен тестовий користувач має роль із визначення", () => {
-    for (const u of SEED_USERS) expect(BASE_ROLES.some((r) => r.id === u.role)).toBe(true);
   });
 });
 

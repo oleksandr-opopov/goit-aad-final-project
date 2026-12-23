@@ -39,3 +39,9 @@ certs/
 artifacts/scan/
 .venv-crewai/
 logs/
+
+# Пакети для перевірки готовності (не коміти)
+release/
+
+# Кеш збірки TypeScript (генерується tsc/vite)
+*.tsbuildinfo

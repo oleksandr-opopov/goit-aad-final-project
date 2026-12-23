@@ -1,13 +1,14 @@
+import { showMasked } from "@/lib/mask";
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api } from "../api/mock";
+import { fetchFeedback } from "../api/admin";
 import type { Feedback } from "../api/types";
 import { StatusTag } from "../components/StatusTag";
 
 export function FeedbackPage() {
   const [items, setItems] = useState<Feedback[]>([]);
-  useEffect(() => { api.listFeedback().then(setItems); }, []);
+  useEffect(() => { fetchFeedback().then(setItems); }, []);
   const scored = items.filter((f) => f.quality !== undefined);
   const avg = scored.length ? scored.reduce((s, f) => s + (f.quality ?? 0), 0) / scored.length : 0;
   return (
@@ -52,7 +53,7 @@ export function FeedbackPage() {
               {items.map((f) => (
                 <TableRow key={f.id}>
                   <TableCell className="font-mono text-xs">{f.id}</TableCell>
-                  <TableCell className="whitespace-normal">{f.textMasked}</TableCell>
+                  <TableCell className="whitespace-normal">{showMasked(f.textMasked)}</TableCell>
                   <TableCell><StatusTag kind="feedback" value={f.status} /></TableCell>
                   <TableCell className="text-right tabular-nums">{f.quality ?? "—"}</TableCell>
                 </TableRow>

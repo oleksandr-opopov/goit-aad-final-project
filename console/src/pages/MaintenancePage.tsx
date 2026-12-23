@@ -10,7 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "@/components/ui/toast";
 import { api } from "../api/mock";
-import type { AuditEntry, Backup, BackupTarget, KbDoc, ServiceHealth } from "../api/types";
+import { fetchKbArticles, fetchServices, reindexAllKbArticles, type KbArticle } from "../api/admin";
+import { fetchAuditRows, toAuditEntry } from "../api/admin";
+import type { AuditEntry, Backup, BackupTarget, ServiceHealth } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ReasonDialog } from "../components/ReasonDialog";
 import { StatusTag } from "../components/StatusTag";
@@ -40,7 +42,7 @@ export function MaintenancePage() {
   const { can, session } = useAuth();
   const actor = session?.name ?? "";
   const [services, setServices] = useState<ServiceHealth[]>([]);
-  const [kbDocs, setKbDocs] = useState<KbDoc[]>([]);
+  const [kbDocs, setKbDocs] = useState<KbArticle[]>([]);
   const [backups, setBackups] = useState<Backup[]>([]);
   const [journal, setJournal] = useState<AuditEntry[]>([]);
   const [pending, setPending] = useState<Pending>(null);
@@ -50,10 +52,10 @@ export function MaintenancePage() {
   const showBackups = can("backups:read");
 
   const load = () => {
-    if (showServices) api.listServices().then(setServices);
-    if (can("kb:reindex_all")) api.listKb().then(setKbDocs);
+    if (showServices) fetchServices().then(setServices);
+    if (can("kb:reindex_all")) fetchKbArticles().then(setKbDocs).catch(() => setKbDocs([]));
     if (showBackups) api.listBackups().then(setBackups);
-    if (can("audit:read")) api.listAudit().then((all) => setJournal(all.filter((a) => /^(service\.|kb\.reindex_all|backup\.)/.test(a.action)).slice(0, 12)));
+    if (can("audit:read")) fetchAuditRows().then((rows) => setJournal(rows.map(toAuditEntry).filter((a) => /^(service\.|kb\.reindex_all|backup\.)/.test(a.action)).slice(0, 12))).catch(() => setJournal([]));
   };
 
   useEffect(() => {
@@ -71,8 +73,8 @@ export function MaintenancePage() {
     }
     if (pending.kind === "reindex") {
       const toastId = toast.add({ title: "Переіндексація всієї бази…", description: "Статті перераховуються в ChromaDB" });
-      const res = await api.reindexAllKb(actor, reason);
-      toast.update(toastId, { title: "Базу знань переіндексовано", description: `${res.docs} статей, ${res.chunks} фрагментів` });
+      const res = await reindexAllKbArticles(session?.userId ?? "", reason);
+      toast.update(toastId, { title: "Базу знань переіндексовано", description: `${res.marked} статей передано в ChromaDB` });
     }
     if (pending.kind === "backup") {
       await api.createBackup(target, actor, reason);
@@ -164,8 +166,8 @@ export function MaintenancePage() {
               <p className="mt-1 text-lg font-semibold tabular-nums">{kbDocs.length}</p>
             </div>
             <div className="rounded-lg bg-muted/60 p-3">
-              <p className="text-xs text-muted-foreground">Фрагментів</p>
-              <p className="mt-1 text-lg font-semibold tabular-nums">{kbDocs.reduce((n, d) => n + d.chunks, 0)}</p>
+              <p className="text-xs text-muted-foreground">Символів у статтях</p>
+              <p className="mt-1 text-lg font-semibold tabular-nums">{kbDocs.reduce((n, d) => n + d.body.length, 0).toLocaleString("uk-UA")}</p>
             </div>
             <div className="rounded-lg bg-muted/60 p-3">
               <p className="text-xs text-muted-foreground">Остання повна переіндексація</p>
@@ -283,6 +285,8 @@ export function MaintenancePage() {
         title="Переіндексувати всю базу знань"
         description={`Буде перераховано ${kbDocs.length} статей. Агенти працюватимуть зі старим індексом до завершення.`}
         confirmLabel="Переіндексувати"
+        minReason={8}
+        maxReason={200}
         onClose={close}
         onConfirm={run}
       />

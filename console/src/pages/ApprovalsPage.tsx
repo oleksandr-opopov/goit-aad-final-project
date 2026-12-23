@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "@/components/ui/toast";
 import { ApprovalArgs } from "../components/ApprovalArgs";
-import { api } from "../api/mock";
+import { decideApproval, fetchApprovals } from "../api/admin";
 import type { Approval, ApprovalDecision } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { StatusTag } from "../components/StatusTag";
@@ -52,7 +52,11 @@ export function ApprovalsPage() {
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
-  const load = () => api.listApprovals(filter === "pending" ? "pending_approval" : undefined).then(setItems);
+  const [loadError, setLoadError] = useState<string | undefined>();
+  const load = () =>
+    fetchApprovals(filter === "pending" ? "pending" : "all")
+      .then((rows) => { setItems(rows); setLoadError(undefined); })
+      .catch((ex: Error) => setLoadError(ex.message));
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,7 +75,8 @@ export function ApprovalsPage() {
     if (err) return setError(err);
     setBusy(true);
     try {
-      await api.decideApproval(open.id, decision, session.name, reason.trim());
+      // approver_id — ідентифікатор користувача з сесії; бекенд записує його в аудит як погоджувача
+      await decideApproval(open.sessionId, decision, session.userId, reason.trim());
       toast.add({ title: `${open.id}: ${DECISION_TITLE[decision].toLowerCase()}` });
       closeDecision();
       setOpen(null);
@@ -98,6 +103,7 @@ export function ApprovalsPage() {
         </CardAction>
       </CardHeader>
       <CardContent>
+        {loadError && <Alert className="mb-4"><AlertDescription>Погодження недоступні: {loadError}</AlertDescription></Alert>}
         {items.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">Немає погоджень у цьому фільтрі</p>
         ) : (
@@ -119,7 +125,7 @@ export function ApprovalsPage() {
                   <TableCell><Badge variant="secondary">{a.action}</Badge></TableCell>
                   <TableCell className="whitespace-normal">{a.summary}</TableCell>
                   <TableCell>{a.agent}</TableCell>
-                  <TableCell className="tabular-nums">{new Date(a.deadlineAt).toLocaleTimeString("uk-UA", zoneOpt())}</TableCell>
+                  <TableCell className="tabular-nums">{a.deadlineAt ? new Date(a.deadlineAt).toLocaleTimeString("uk-UA", zoneOpt()) : "—"}</TableCell>
                   <TableCell><StatusTag kind="approval" value={a.status} /></TableCell>
                 </TableRow>
               ))}

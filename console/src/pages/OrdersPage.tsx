@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api } from "../api/mock";
+import { fetchCustomers, fetchOrders } from "../api/admin";
 import type { Order } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { StatusTag } from "../components/StatusTag";
@@ -29,7 +29,7 @@ export function OrdersPage() {
 
   useEffect(() => {
     const load = () => {
-      api.listOrders(q, state === ALL ? undefined : state).then((o) => {
+      fetchOrders(q, state === ALL ? undefined : state).then((o) => {
         setOrders(o);
         setUpdated(new Date().toLocaleTimeString("uk-UA", zoneOpt()));
       });
@@ -38,7 +38,7 @@ export function OrdersPage() {
   }, [q, state, epoch]);
 
   useEffect(() => {
-    api.listCustomers().then((cs) => setCustomers(Object.fromEntries(cs.map((c) => [c.id, c.name]))));
+    fetchCustomers().then((cs) => setCustomers(Object.fromEntries(cs.map((c) => [c.id, c.name]))));
   }, []);
 
   const canPii = can("customers:pii_reveal");
@@ -104,9 +104,9 @@ export function OrdersPage() {
               <TableRow key={o.id} className="cursor-pointer" onClick={() => navigate(`/orders/${o.id}`)}>
                 <TableCell className="font-mono text-xs">{o.id}</TableCell>
                 <TableCell>
-                  <Pii value={canPii ? (customers[o.customerId] ?? o.customerId) : "••••"} masked={!canPii} label="Ім'я клієнта" />
+                  <Pii value={canPii ? (customers[o.customerId] ?? (o.customerId || "—")) : "••••"} masked={!canPii} label="Ім'я клієнта" />
                 </TableCell>
-                <TableCell>{o.hotel}, {o.city}</TableCell>
+                <TableCell>{o.hotel ? `${o.hotel}, ` : ""}{o.city}</TableCell>
                 <TableCell className="text-right"><Money eur={o.totalEur} currency={o.currency} /></TableCell>
                 <TableCell><StatusTag kind="order" value={o.order} /></TableCell>
                 <TableCell><StatusTag kind="payment" value={o.payment} /></TableCell>

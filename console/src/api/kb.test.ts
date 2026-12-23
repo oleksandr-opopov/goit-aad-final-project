@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { KB_SEED } from "./kbArticles";
 import { chunkCount } from "./mock";
-import { kbStats } from "./analytics";
+import { toKbStats } from "./admin";
 
 describe("База знань", () => {
   it("кожна стаття має унікальний ідентифікатор і текст", () => {
@@ -16,16 +16,16 @@ describe("База знань", () => {
     expect(chunkCount(long)).toBe(4);
   });
 
-  it("статистика: відповіді і прогалини дають усі звернення, поріг 0.72 не знижено", () => {
-    const docs = KB_SEED.map((s) => ({ id: s.id, title: s.title }));
-    const s = kbStats("week", docs);
-    expect(s.calls).toBeGreaterThan(0);
-    expect(s.answeredShare).toBeGreaterThan(0);
-    expect(s.answeredShare).toBeLessThanOrEqual(1);
-    for (const q of s.topQueries) {
-      if (q.answered) expect(q.docId).not.toBeNull();
-      else expect(q.docId).toBeNull();
-    }
-    expect(s.topDocs.every((d) => d.avgDistance <= 0.72)).toBe(true);
+  it("статистика з records: поля перекладаються у форму вкладки без зміни порогу", () => {
+    const s = toKbStats({
+      calls: 10, answered: 7, unanswered: 3, answered_share: 0.7, avg_distance: 0.41, docs_used: 2, docs_total: 5,
+      top_docs: [{ doc_id: "visa-free", title: "Безвізовий режим", hits: 7, share: 1, avg_distance: 0.34 }],
+      top_queries: [{ query: "віза", count: 3, answered: false, doc_id: null, doc_title: null }],
+      hourly: [{ hour: "09:00", calls: 4 }],
+    });
+    expect(s.unansweredQueries).toBe(3);
+    expect(s.topDocs[0]).toEqual({ docId: "visa-free", title: "Безвізовий режим", hits: 7, share: 1, avgDistance: 0.34 });
+    expect(s.topQueries[0].docId).toBeNull();
+    expect(s.answeredShare).toBe(0.7);
   });
 });

@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { api } from "../api/mock";
+import { fetchAgentActions, fetchAgents, fetchOrderSeries, fetchOrders, fetchServices, fetchServiceWindow } from "../api/admin";
 import type { Agent, AgentAction, Alert as AlertT, Approval, Order, ServiceHealth, ServiceWindow } from "../api/types";
 import { HealthAxis, HealthBar, HealthLegend } from "../components/HealthBar";
 import { StatusTag } from "../components/StatusTag";
@@ -82,7 +83,7 @@ export function OverviewPage() {
   // Шкала 60 хвилин змінюється повільно, тож запитуємо її один раз, без повторного опитування.
   useEffect(() => {
     if (!canStatus) return;
-    api.listServices().then((list) => Promise.all(list.map((x) => api.serviceWindow(x.id)))).then(setWindows);
+    fetchServices().then((list) => Promise.all(list.map((x) => fetchServiceWindow(x.id)))).then(setWindows);
   }, [canStatus]);
 
   useEffect(() => {
@@ -92,20 +93,20 @@ export function OverviewPage() {
         api.listApprovals("pending_approval").then(setApprovals);
         api.listApprovals().then(setAllApprovals);
       }
-      if (can("orders:read")) api.listOrders().then(setOrders);
-      if (can("agents:read")) api.listAgents().then(setAgents);
+      if (can("orders:read")) fetchOrders().then(setOrders);
+      if (can("agents:read")) fetchAgents().then(setAgents);
       if (canStatus) {
-        api.listServices().then(setServices);
+        fetchServices().then(setServices);
         api.listAlerts().then(setAlerts);
       }
-      if (can("orders:read")) api.ordersSeries().then(setSeries);
+      if (can("orders:read")) fetchOrderSeries().then(setSeries);
     };
     load();
   }, [can, canApprovals, canStatus, epoch]);
 
   useEffect(() => {
     if (!openAgentId) return;
-    api.listAgentActions(openAgentId).then(setOpenActions);
+    fetchAgentActions(openAgentId).then(setOpenActions);
   }, [openAgentId, epoch]);
 
   const degraded = services.filter((s) => s.status !== "ok");
@@ -114,7 +115,10 @@ export function OverviewPage() {
   const openDone = openActions.filter((x) => x.outcome === "completed").length;
   const openFailed = openActions.filter((x) => isFailed(x.outcome)).length;
   const openNoResult = openActions.length - openDone - openFailed;
-  const avgSuccess = agents.length ? agents.reduce((s, a) => s + a.successRate, 0) / agents.length : 0;
+  // Середнє зважене запусками: агенти без запусків за добу не змішують 0% з реальною успішністю.
+  const totalRuns = agents.reduce((s, a) => s + a.runs24h, 0);
+  const avgSuccess = totalRuns ? agents.reduce((s, a) => s + a.successRate * a.runs24h, 0) / totalRuns : 0;
+  const activeAgents = agents.filter((a) => a.runs24h > 0).length;
   const pendingPayment = orders.filter((o) => o.payment === "pending").length;
   const totalCreated = series.reduce((s, d) => s + d.created, 0);
   const totalConfirmed = series.reduce((s, d) => s + d.confirmed, 0);
@@ -182,7 +186,7 @@ export function OverviewPage() {
           <Kpi title="Очікують оплати" value={pendingPayment} hint={`з ${orderTotal} замовлень`} donut={orderTotal ? (pendingPayment / orderTotal) * 100 : 0} color="indigo" />
         )}
         {can("agents:read") && (
-          <Kpi title="Успішність агентів, 24 год" value={`${Math.round(avgSuccess * 100)}%`} hint={`${agents.length} агентів`} donut={avgSuccess * 100} color="teal" />
+          <Kpi title="Успішність агентів, 24 год" value={`${Math.round(avgSuccess * 100)}%`} hint={`${activeAgents} з ${agents.length} агентів мали запуски`} donut={avgSuccess * 100} color="teal" />
         )}
         {canStatus && (
           <Kpi title="Сервіси без деградації" value={`${services.length - degraded.length} / ${services.length}`} hint={degraded.length ? `${degraded.length} з обмеженнями` : "усі працюють"} donut={okServices} color="teal" />
@@ -317,7 +321,7 @@ export function OverviewPage() {
                         style={{ width: `${Math.round(a.successRate * 100)}%` }}
                       />
                     </div>
-                    <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">{Math.round(a.successRate * 100)}%</span>
+                    <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">{a.runs24h > 0 ? `${Math.round(a.successRate * 100)}%` : "—"}</span>
                   </div>
                 </button>
               ))}

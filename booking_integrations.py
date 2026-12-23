@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 import nats
 
+from audit_sink import AUDIT_SUBJECT
 from event_outbox import EventOutbox
 
 log = logging.getLogger("booking")
@@ -60,7 +61,7 @@ class BookingIntegrations:
     async def flush(self) -> int:
         """Доставляє очікувані події за порядком. Зупиняється на першій помилці шини. Повертає кількість доставлених."""
         sent = 0
-        for row_id, subject, body in self.outbox.pending():
+        for row_id, subject, body in self.outbox.pending(skip=AUDIT_SUBJECT):  # аудит доставляє свій релей
             try:
                 js = await self._jetstream()
                 await js.publish(subject, body, timeout=5)

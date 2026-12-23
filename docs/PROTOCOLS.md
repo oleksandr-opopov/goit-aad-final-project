@@ -1,219 +1,304 @@
 # Протоколи і контракти
 
-Протоколи й контракти між сервісами: REST для зовнішнього входу і внутрішніх викликів, MCP для інструментів, HTTPS для зовнішніх сервісів. Архітектура: [ARCHITECTURE.md](ARCHITECTURE.md). Контейнери: [CONTAINERS.md](CONTAINERS.md). Безпека: [SECURITY.md](SECURITY.md).
+Опис протоколів між сервісами: REST для зовнішнього входу і внутрішніх викликів, MCP для інструментів, NATS JetStream для подій, HTTPS для зовнішніх провайдерів. Архітектура: [ARCHITECTURE.md](ARCHITECTURE.md). Безпека: [SECURITY.md](SECURITY.md).
 
 ## 1. Огляд
 
-| ID | Зв'язок | Протокол | Формат | Автентифікація | Навіщо |
-|---|---|---|---|---|---|
-| P-01 | клієнт → gateway | REST (HTTP) | JSON, OpenAPI | `X-API-Key` | публічний вхід |
-| P-02 | gateway → orchestrator | REST (внутрішній) | JSON | `Authorization: Bearer <SERVICE_TOKEN>` | запуск MAS, рішення оператора |
-| P-03 | orchestrator → mcp-travel (контейнер) | MCP, streamable HTTP, шлях `/mcp` | JSON-RPC 2.0 | Bearer через заголовки клієнта | tools, resources, prompts |
-| P-04 | orchestrator → mcp-travel (розробка, тести) | MCP, stdio | JSON-RPC 2.0 | локальний процес | швидкі тести без мережі |
-| P-05 | orchestrator → LLM-провайдер | HTTPS | REST провайдера (OpenAI-сумісний endpoint) | ключ провайдера з `.env` | генерація і structured output |
-| P-06 | orchestrator → LangSmith | HTTPS | REST | `LANGSMITH_API_KEY` | трасування |
-| P-07 | eval-runner → gateway | REST | JSON | `X-API-Key` (окремий ключ для задач) | прогони evals і red-team |
-| P-08 | orchestrator ↔ SQLite | файл, SQL | — | доступ лише через volume | checkpoints |
-| P-09 | mcp-travel ↔ ChromaDB | локальний клієнт | — | доступ лише через volume | RAG |
-| P-10 | orchestrator → crew-agents (W2b) | REST (внутрішній) | JSON | `Authorization: Bearer <SERVICE_TOKEN>` | researcher-крю (CrewAI), Q-08 |
+| Зв'язок | Протокол | Формат | Автентифікація |
+|---|---|---|---|
+| клієнт → gateway | REST (HTTP) | JSON | заголовок `X-API-Key` |
+| адміністративна консоль → gateway | REST (HTTP), префікс `/admin/v1` | JSON | заголовок `X-Admin-Key` |
+| gateway → orchestrator, records-service, feedback-service | REST (внутрішній), префікс `/internal/v1` | JSON | `Authorization: Bearer <SERVICE_TOKEN>` |
+| orchestrator → mcp-travel, crew-agents → mcp-travel | MCP, streamable HTTP, шлях `/mcp` | JSON-RPC 2.0 | `Bearer <SERVICE_TOKEN>` |
+| orchestrator → crew-agents, feedback-service → crew-agents | REST (внутрішній) | JSON | `Bearer <SERVICE_TOKEN>` |
+| orchestrator → partner-mock | REST (внутрішній) | JSON | `Bearer <SERVICE_TOKEN>` |
+| mcp-travel → weather-service | REST (внутрішній) | JSON | `Bearer <SERVICE_TOKEN>` |
+| сервіси ↔ NATS JetStream | NATS | JSON-конверт | мережа `internal` |
+| orchestrator, crew-agents → LLM-провайдер | HTTPS, OpenAI-сумісний endpoint | JSON | ключ провайдера з `.env` |
+| orchestrator → Langfuse | HTTPS (OTLP-трасування) | JSON | ключі Langfuse з `.env` |
+| eval-runner → оркестратор граф | прямий виклик LangGraph у процесі | Python | немає (внутрішній процес) |
 
-## 2. REST gateway (P-01)
+gRPC не використовується. Агенти працюють в одному процесі LangGraph, тому окремий протокол між агентами не потрібен. Взаємодія з крю CrewAI йде через REST.
 
-Базовий шлях `/v1`. Тіла й відповіді в JSON.
+## 2. REST gateway: клієнтський API
+
+Базовий шлях `/v1`. Тіла й відповіді в JSON. `session_id` має відповідати `^[A-Za-z0-9_-]{1,64}$`.
 
 | Метод і шлях | Призначення | Тіло | Відповідь |
 |---|---|---|---|
-| `POST /v1/sessions` | створити сесію; ідентифікатор видає сервер (`ses_` + 32 hex, Q-33) | — | `201` `{session_id}` |
-| `POST /v1/sessions/{session_id}/messages` | надіслати повідомлення | `{"message": "…"}`, до 5000 символів | `RunResult` |
-| `GET /v1/sessions/{session_id}` | стан сесії | — | `{session_id, status, messages_count, pending_approval}` |
-| `GET /v1/sessions/{session_id}/approval` | поточне очікування оператора | — | `pending_approval` або 404 |
-| `POST /v1/sessions/{session_id}/approval` | рішення оператора | `{"decision": "approve \| edit \| reject", "args": {…}, "reason": "…", "approver_id": "…"}` | `RunResult` |
-| `POST /v1/feedback` | відгук користувача; оцінка якості синхронно | `{"text": "…", "session_id": "…"?}` | `200` `{feedback_id, status: "scored", quality: {score, explanation, injection_suspected}}`; `202` `{feedback_id, status: "quality_pending" \| "event_pending"}`; `422` (вхід заблоковано); `429` (ліміт) |
-| `GET /healthz` | живість сервісу | — | `{"status": "ok"}` |
+| `POST /v1/sessions` | створити сесію; ідентифікатор видає сервер у форматі `ses_` плюс 32 hex-символи | немає | `201 {"session_id"}` |
+| `POST /v1/sessions/{session_id}/messages` | надіслати повідомлення агентам | `{"message": "…", "client_id": "…"?}`; `message` до 5000 символів; `client_id` до 64 символів `A-Za-z0-9_.-` | `RunResult` |
+| `GET /v1/sessions/{session_id}` | стан потоку | немає | стан потоку (статус, кількість повідомлень, очікування) |
+| `GET /v1/sessions/{session_id}/approval` | поточне очікування погодження | немає | `pending_approval` або `404` |
+| `POST /v1/sessions/{session_id}/approval` | рішення оператора | `{"decision": "approve \| edit \| reject", "approver_id", "reason"?, "args"?}` | `RunResult` |
+| `POST /v1/feedback` | відгук користувача з оцінкою якості | `{"text", "session_id"?}` | `200` для статусу `scored`, `202` для статусу очікування |
+| `GET /healthz` | живість сервісу | немає | `{"status": "ok"}` |
 
-`session_id` відповідає `^[A-Za-z0-9_-]{1,64}$`.
+### 2.1 Об'єкт RunResult
 
-**`RunResult`:**
+Оркестратор повертає поля `session_id`, `status`, `answer`, `pending_approval`, `agents_used`, `tools_called`, `stop_reason`, `latency_ms`. Gateway додає поле `pii_masked` з типами знайдених даних.
 
 ```json
 {
-  "session_id": "s-001",
-  "status": "completed | awaiting_approval | blocked | rate_limited | error",
-  "answer": "текст або null",
-  "pending_approval": {
-    "tool": "book_hotel",
-    "args": {"hotel_name": "Hotel Lutetia", "check_in": "2027-03-10", "nights": 3, "total_cost": 300.0},
-    "editable_fields": ["check_in", "nights", "total_cost"],
-    "allowed_decisions": ["approve", "edit", "reject"]
-  },
-  "agents_used": ["supervisor", "booker"],
-  "tools_called": ["book_hotel"],
-  "stop_reason": "completed | max_steps | timeout | loop | rejected | error | null",
-  "pii_masked": ["EMAIL"],
-  "latency_ms": 1840
+  "session_id": "ses_3f2a…",
+  "status": "completed",
+  "answer": "Текст відповіді або null",
+  "pending_approval": null,
+  "agents_used": ["supervisor", "general"],
+  "tools_called": ["get_weather"],
+  "stop_reason": null,
+  "latency_ms": 4733,
+  "pii_masked": []
 }
 ```
 
-`pending_approval` є `null`, якщо очікування немає. `status: blocked` має поле `reason`: `injection_detected`, `too_long`, `invalid_input`.
+Значення `status`:
 
-**Коди HTTP:**
+| Значення | Джерело | Зміст |
+|---|---|---|
+| `completed` | orchestrator | граф завершив роботу |
+| `awaiting_approval` | orchestrator | граф зупинено на `interrupt`, у `pending_approval` чекає рішення |
+| `error` | orchestrator | `stop_reason: error`, наприклад коли крю недоступна |
+| `blocked` | gateway | вхідний guard відхилив запит; поле `reason`: `injection_detected` або `too_long` |
+| `rate_limited` | gateway | перевищено ліміт частоти |
+
+Об'єкт `pending_approval` містить `tool`, `args`, `editable_fields` (зараз `nights` і `total_cost_eur`) і `allowed_decisions` (`approve`, `edit`, `reject`). Якщо очікування немає, поле дорівнює `null`.
+
+### 2.2 Коди HTTP
 
 | Код | Коли |
 |---|---|
-| 200 | обробка завершена, включно зі станом `awaiting_approval` |
-| 400 | некоректний `session_id` або тіло |
-| 401 | немає або невірний `X-API-Key` |
-| 404 | немає очікування погодження |
-| 409 | потік зайнятий іншим запитом або рішення не відповідає очікуванню |
-| 422 | заблоковано input guard (`status: blocked`, `reason`) |
-| 429 | перевищено rate limit (заголовок `Retry-After`) |
-| 503 | оркестратор або MCP недоступні |
-| 504 | перевищено `timeout` оркестратора |
+| 200 | обробка завершена, включно зі статусом `awaiting_approval` |
+| 201 | сесію створено |
+| 202 | відгук прийнято, оцінка або публікація події очікує відновлення |
+| 400 | некоректний `session_id`, тіло або поле |
+| 401 | відсутній або невірний ключ |
+| 404 | немає очікування погодження або сесію не знайдено |
+| 409 | потік зайнятий іншим запитом (`thread_busy`) або рішення не відповідає очікуванню |
+| 422 | вхід заблоковано вхідним guard (`status: blocked`) |
+| 429 | перевищено ліміт частоти; заголовок `Retry-After` містить секунди до наступного запиту |
+| 503 | потрібний внутрішній сервіс недоступний |
+| 504 | перевищено тайм-аут (`UPSTREAM_TIMEOUT_SEC` у gateway або `TIMEOUT_SEC` в orchestrator) |
 
-## 3. REST оркестратора (P-02, внутрішній)
+Помилка має вигляд `{"status": "error", "error": "короткий код"}` або `{"error": "…", "code": "…"}` залежно від шару. Трасування стеку клієнту не повертається.
 
-| Метод і шлях | Призначення | Тіло | Відповідь |
-|---|---|---|---|
-| `POST /internal/v1/threads/{thread_id}/messages` | запуск MAS на повідомленні | `{"message": "…"}` | `RunResult` (без output guard) |
-| `POST /internal/v1/threads/{thread_id}/resume` | рішення оператора через `Command(resume=…)` | `{"decision", "args", "reason", "approver_id"}` | `RunResult` |
-| `GET /internal/v1/threads/{thread_id}` | стан потоку | — | `{thread_id, status, pending_approval, messages_count}` |
-| `GET /healthz` | живість | — | `{"status": "ok"}` |
+## 3. REST gateway: адміністративний API
 
-Output guard не виконується в оркестраторі: відповідь іде через gateway. Input guard також виконується на gateway. Оркестратор не приймає запитів ззовні мережі `internal`.
+Маршрути `/admin/v1/*` доступні лише з заголовком `X-Admin-Key`, значення якого є в `ADMIN_API_KEYS`. Клієнтські ключі сюди не пускаються. Відповіді проходять маскування PII. Консоль викликає ці маршрути через свій проксі.
 
-### 3.1 REST crew-agents (P-10, W2b, Q-08)
+### 3.1 Журнали, замовлення, здоров'я, агенти
 
-| Метод і шлях | Призначення | Тіло | Відповідь |
-|---|---|---|---|
-| `POST /internal/v1/crew/research` | запит до researcher-крю | `{"query": "…", "thread_id": "…"}` | `{"answer": "…", "sources": [{"doc_id": "…"}], "tools_called": ["search_knowledge"]}` |
-| `POST /internal/v1/crew/quality` | оцінка відгуку (analyst + arbiter) | `{"feedback_id": "…", "text": "…"}` (`text` до 5000 символів) | `{"feedback_id", "score": 1–5, "explanation", "injection_suspected"}`; `503` `crew_timeout` або `crew_unavailable` (без вигаданої оцінки) |
-| `GET /healthz` | живість | — | `{"status": "ok"}` |
-
-Автентифікація — `Authorization: Bearer <SERVICE_TOKEN>`; без токена або з невірним — `401`. Відповідь `thread_id` повторює запит; `sources` — унікальні `doc_id`, які повернув `search_knowledge`; `tools_called` — `["search_knowledge"]` або `[]`. Крю недоступне або минув тайм-аут (`TIMEOUT_SEC`, 120 с) — `503` з `{"error": "crew_unavailable"}` або `{"error": "crew_timeout"}`; orchestrator тоді повертає `stop_reason=error` (ARCH-10). Маркер «немає даних» від verifier — `НЕМАЄ_ДАНИХ` (orchestrator переводить його в `no_documents`).
-
-Якщо Q-08 відповідає «ні» (крю в процесі orchestrator), цей розділ видаляємо.
-
-### 3.2 REST records-service (внутрішній, C-REC)
-
-| Метод і шлях | Призначення | Відповідь |
+| Метод і шлях | Призначення | Параметри |
 |---|---|---|
-| `GET /internal/v1/bookings/{booking_id}` | стан бронювання з `records.bookings` | `200` `{request_id, booking_id, city, nights, total, status}`; `401` без `Bearer`; `404 booking_not_found` |
-| `GET /healthz` | живість | `{"status": "ok"}` |
+| `GET /admin/v1/audit` | журнал аудиту | фільтри за сесією, бронюванням, актором, дією |
+| `GET /admin/v1/bookings` | список бронювань | `status`, пагінація |
+| `GET /admin/v1/bookings/{id}` | картка бронювання з платежами і перевірками | `booking_id` з `^[A-Za-z0-9_.-]{1,64}$` |
+| `GET /admin/v1/feedback` | відгуки з оцінками | пагінація |
+| `GET /admin/v1/stats/orders` | статистика замовлень | `range`: `day`, `week` або `month` |
+| `GET /admin/v1/health` | стан сервісів за 30 днів | немає |
+| `GET /admin/v1/agents` | статистика агентів за 24 години | немає |
+| `GET /admin/v1/agents/{id}/actions` | останні запуски агента | `limit` |
+| `GET /admin/v1/approvals` | очікування і рішення оператора | статус очікування або всі |
+| `POST /admin/v1/sessions/{id}/approval` | рішення оператора з консолі | тіло як у клієнтському `approval` |
+| `GET /admin/v1/search` | глобальний пошук | `q`: замовлення, клієнти, статті бази знань |
+| `GET /admin/v1/customers` | список клієнтів з маскуванням | `q`, пагінація |
+| `GET /admin/v1/customers/{id}` | картка клієнта з маскуванням | `customer_id` |
+| `POST /admin/v1/customers/{id}/reveal` | повна картка клієнта з аудитом | `{actor_id, reason}`; запис `customer.pii_reveal` пишеться до віддачі даних |
 
-Записів через HTTP немає: `records` заповнюється лише з NATS (розділ 10).
+### 3.2 База знань
 
-### 3.3 REST feedback-service (внутрішній, C-FBK)
+| Метод і шлях | Призначення |
+|---|---|
+| `GET /admin/v1/kb/documents` | документи колекції ChromaDB |
+| `GET /admin/v1/kb/search` | пошук у колекції з параметрами `q` і `top_k` |
+| `GET /admin/v1/kb/stats` | статистика звернень агентів, параметр `range` |
+| `GET /admin/v1/kb/articles` | статті з `records.kb_articles` |
+| `POST /admin/v1/kb/articles` | створити статтю |
+| `GET /admin/v1/kb/articles/{id}` | стаття |
+| `PUT /admin/v1/kb/articles/{id}` | змінити статтю з перевіркою версії (`expected_version`) |
+| `POST /admin/v1/kb/articles/{id}/delete` | видалити статтю; спершу з ChromaDB, потім з records |
+| `POST /admin/v1/kb/articles/{id}/reindex` | індексувати поточний текст статті |
+| `POST /admin/v1/kb/reindex-all` | повністю замінити колекцію текстом статей |
 
-| Метод і шлях | Призначення | Тіло | Відповідь |
-|---|---|---|---|
-| `POST /internal/v1/feedback` | зберегти відгук, оцінити, опублікувати події | `{"text": "…", "session_id": "…"?}` | `200`/`202` як у `POST /v1/feedback` (gateway); `422` або `503` пробросяться |
-| `GET /internal/v1/feedback/{id}` | відгук з оцінкою | — | відгук і `quality` (або `null`) |
-| `GET /healthz` | живість | — | `{"status": "ok"}` |
+Зміна статті не змінює ChromaDB, доки не виконано `reindex`. Це фіксує поле `indexed_version` у статті.
 
-Оцінка: feedback-service викликає `POST /internal/v1/crew/quality` у crew-agents (розділ 3.1). Публікує `feedback.submitted` і `quality.scored` (розділ 10).
+### 3.3 Ролі і користувачі консолі
 
-### 3.4 REST partner-mock (зовнішній партнер, імітація)
+| Метод і шлях | Призначення |
+|---|---|
+| `POST /admin/v1/auth/login` | вхід; пароль і другий фактор передаються як SHA-256 |
+| `GET /admin/v1/console/roles` | список ролей |
+| `POST /admin/v1/console/roles` | створити роль |
+| `PUT /admin/v1/console/roles/{id}` | змінити роль |
+| `POST /admin/v1/console/roles/{id}/delete` | видалити роль, якщо її не призначено користувачам |
+| `GET /admin/v1/console/users` | список користувачів |
+| `GET /admin/v1/console/users/{id}` | картка користувача |
+| `POST /admin/v1/console/users/{id}/access` | призначити роль і права |
+| `POST /admin/v1/console/users/{id}/password` | змінити пароль |
 
-| Метод і шлях | Призначення | Тіло або відповідь |
+Кожна зміна ролей і прав пишеться в аудит з `actor_id` і `reason`. Records зберігає паролі і коди другого фактора лише як SHA-256.
+
+## 4. REST orchestrator (внутрішній)
+
+Усі маршрути, крім `/healthz`, вимагають `Bearer <SERVICE_TOKEN>`.
+
+| Метод і шлях | Призначення | Тіло |
 |---|---|---|
-| `POST /v1/bookings` | створити бронювання (ідемпотентно за `request_id`) | тіло `{request_id, city, nights, total_cost_eur, scenario?}`; `201` створено; `200` уже існує; `422 invalid_booking` або `invalid_scenario`; `503 event_bus_unavailable`; `401` без `Bearer` |
-| `GET /v1/bookings/{id}/order-status` | статус замовлення | `{booking_id, status}` |
-| `GET /v1/bookings/{id}/payment-status` | статус оплати | `{booking_id, status}` |
-| `GET /v1/bookings/{id}/post-booking-steps` | післябронювальні кроки | `{booking_id, steps}` |
-| `GET /v1/bookings/{id}/tracking` | відстеження | `{booking_id, state}` |
-| `GET /healthz` | живість | `{"status": "ok"}` |
+| `POST /internal/v1/threads/{thread_id}/messages` | запуск графа для потоку | `{"message", "client_id"?}`; `409 thread_busy` якщо потік зайнятий; `504 timeout` при перевищенні тайм-ауту |
+| `POST /internal/v1/threads/{thread_id}/resume` | рішення оператора (`Command(resume=…)`) | `{"decision", "approver_id", "reason"?, "args"?}` |
+| `GET /internal/v1/threads/{thread_id}` | стан потоку з checkpointer | немає |
+| `GET /internal/v1/agents/stats` | статистика агентів | параметр `hours` |
+| `GET /internal/v1/agents/{agent_id}/actions` | останні запуски агента | `limit` |
+| `GET /internal/v1/kb/documents` | документи бази знань через mcp-travel | немає |
+| `GET /internal/v1/kb/search` | пошук через mcp-travel | `q`, `top_k`; `503 kb_unavailable` якщо ChromaDB недоступна |
+| `POST /internal/v1/kb/sync` | синхронізація колекції | `{upsert, delete, replace}` |
+| `GET /healthz` | живість | немає |
 
-Сценарії (`scenario`): `ok` (підтверджено, оплачено), `payment_pending`, `payment_failed` (скасовано). Усі читання повертають `401` без токена і `404 booking_not_found` для невідомого `id`. Сховище в пам'яті (S10 у [STUBS.md](STUBS.md)).
+Статистика замовлень (`/internal/v1/stats/orders`) належить records-service. Gateway звертається до неї напряму.
 
+## 5. REST внутрішніх сервісів
 
-## 4. MCP surface: mcp-travel (P-03, P-04)
+### 5.1 records-service
 
-Сервер: `FastMCP(name="mcp-travel", instructions=…)`. Кожен tool повертає `{"status": "ok", "data": …}` або `{"status": "error", "error": "…"}` (конверт з ДЗ1 `ok()` / `err()`).
+| Метод і шлях | Призначення |
+|---|---|
+| `GET /internal/v1/bookings` | список бронювань |
+| `GET /internal/v1/bookings/{booking_id}` | бронювання з платежами і перевірками |
+| `GET /internal/v1/audit` | журнал аудиту |
+| `GET /internal/v1/approvals` | очікування і рішення оператора |
+| `GET /internal/v1/customers`, `GET /internal/v1/customers/{id}` | клієнти (маскує gateway) |
+| `POST /internal/v1/customers/{id}/reveal` | повна картка клієнта з аудитом |
+| `GET /internal/v1/search` | пошук замовлень і клієнтів |
+| `GET /internal/v1/stats/orders` | статистика замовлень |
+| `GET /internal/v1/health/overview` | стан сервісів за 30 днів |
+| `POST /internal/v1/health/samples` | зразки стану від gateway |
+| `GET, POST /internal/v1/kb/articles`; `GET, PUT /internal/v1/kb/articles/{id}`; `POST /internal/v1/kb/articles/{id}/delete` | статті бази знань |
+| `POST /internal/v1/kb/indexed` | позначка індексації статті |
+| `POST /internal/v1/kb/searches` | запис звернення агента до бази знань |
+| `GET /internal/v1/kb/stats` | статистика звернень |
+| `GET, POST /internal/v1/console/roles`; `PUT /internal/v1/console/roles/{id}`; `POST /internal/v1/console/roles/{id}/delete` | ролі консолі |
+| `GET /internal/v1/console/users`; `GET /internal/v1/console/users/{id}`; `POST …/access`; `POST …/password` | користувачі консолі |
+| `POST /internal/v1/console/login` | вхід у консоль |
+| `GET /healthz` | живість |
 
-### 4.1 Tools
+Записів у records через HTTP від агентів немає. Таблиці заповнюються подіями NATS (розділ 7).
 
-| Tool | Аргументи (тип, обмеження) | Повертає | Ризик |
-|---|---|---|---|
-| `get_weather` | `city: str` (2–60, латиниця, пробіл, дефіс); `days: int` (1–7, строгий int) | прогноз на `days` днів | читання |
-| `convert_currency` | `amount: float` (>0, ≤1e9, скінченне); `from_currency`, `to_currency` ∈ {UAH, USD, EUR, PLN} | сума у валюті цільової | читання |
-| `get_city_info` | `city: str` | країна, валюта, часовий пояс | читання |
-| `search_knowledge` | `query: str` (3–200); `top_k: int` (1–5, за замовчуванням 3) | список `{doc_id, title, text}` | читання (RAG) |
-| `book_hotel` | `city: str`; `nights: int` (1–30); `total_cost_eur: float` (має дорівнювати `nights × 100`) | `{booking_id: "BK-…", city, nights, total_cost_eur, state: "confirmed"}` (факт коду `mcp_server.py`, перевірено W5) | **ризикова фінансова дія, лише після HITL** |
+### 5.2 feedback-service
 
-### 4.2 Resources
+| Метод і шлях | Призначення |
+|---|---|
+| `POST /internal/v1/feedback` | зберегти відгук, оцінити, опублікувати події |
+| `GET /internal/v1/feedback` | список відгуків |
+| `GET /internal/v1/feedback/{id}` | відгук з оцінкою |
+| `GET /healthz` | живість |
 
-| URI | MIME | Зміст |
+### 5.3 crew-agents
+
+| Метод і шлях | Призначення | Тіло |
 |---|---|---|
-| `travel://rules/schengen` | text/plain | правила Шенгену (текст документа KB) |
-| `travel://hotels/catalog` | application/json | список `{name, city, price_eur_per_night, stars}` |
+| `POST /internal/v1/crew/research` | запит до крю `researcher` (retriever і verifier) | `{"query", "thread_id"}` |
+| `POST /internal/v1/crew/quality` | оцінка відгуку (analyst і arbiter) | `{"feedback_id", "text"}` |
+| `GET /healthz` | живість | немає |
 
-### 4.3 Prompts
+Оцінка якості повертає число від 1 до 5, пояснення і прапорець підозри на ін'єкцію. Відповідь крю на запит містить текст відповіді і джерела.
+
+### 5.4 partner-mock (імітація партнера)
+
+| Метод і шлях | Призначення |
+|---|---|
+| `POST /v1/bookings` | створити бронювання; ідемпотентно за `request_id` |
+| `GET /v1/bookings/{id}/order-status` | статус замовлення |
+| `GET /v1/bookings/{id}/payment-status` | статус оплати |
+| `GET /v1/bookings/{id}/post-booking-steps` | післябронювальні кроки |
+| `GET /v1/bookings/{id}/tracking` | відстеження |
+| `GET /healthz` | живість |
+
+Сценарії, які задаються в тілі створення: `ok` (підтверджено і оплачено), `payment_pending` (оплата очікується), `payment_failed` (оплату відхилено). Стан зберігається в пам'яті процесу.
+
+### 5.5 weather-service
+
+| Метод і шлях | Призначення |
+|---|---|
+| `GET /internal/v1/weather?city=` | поточна погода для міста з Open-Meteo |
+| `GET /healthz` | живість |
+
+Відповіді кешуються 15 хвилин (`TTL_SECONDS = 900`). Якщо джерело недоступне, сервіс повертає помилку, а не вигадані дані.
+
+## 6. MCP: mcp-travel
+
+Сервер створено через `FastMCP`. Для п'яти інструментів відповідь має вигляд `{"status": "ok", "data": …}` або `{"status": "error", "error": "…"}`.
+
+### 6.1 Інструменти
+
+| Інструмент | Аргументи | Зміст | Ризик |
+|---|---|---|---|
+| `get_weather` | `city` (непорожній рядок до 80 символів; літери, пробіл, дефіс, апостроф, крапка) | поточна погода: стан, температура, вітер, кешування | читання |
+| `convert_currency` | `amount` (більше 0), `from_code`, `to_code` (три літери) | сума в цільовій валюті; підтримуються EUR, USD, GBP, UAH, PLN; конвертація через EUR | читання |
+| `get_city_info` | `city` | довідка про місто з трьох записів: Paris, Rome, Berlin | читання |
+| `search_knowledge` | `query` (2–300 символів, хоча б одне слово довше двох символів); `top_k` (1–10, типово 3) | документи бази знань з `doc_id`, текстом і відстанню | читання, RAG |
+| `book_hotel` | `city`, `nights` (1–30), `total_cost_eur` (більше 0), `request_id` (необов'язковий ключ ідемпотентності) | підтверджене бронювання | ризикова дія, лише після рішення оператора |
+
+`book_hotel` перевіряє, що `total_cost_eur` дорівнює `nights × 100` з точністю 0,01. Якщо задано `PARTNER_MOCK_URL`, бронювання передається в partner-mock. Без нього повертається локальна заглушка зі станом `confirmed` і номером `BK-…`. Інструмент не приймає назву готелю: бронювання прив'язане до міста.
+
+### 6.2 Ресурси
+
+| URI | Вміст |
+|---|---|
+| `travel://rules/schengen` | текст чотирьох документів бази знань: правила Шенгену, безвіз, в'їзд ЄС, страхування |
+| `travel://hotels/catalog` | текстовий каталог: Paris: Hotel Lumière 4★; Rome: Villa Verde 3★; Berlin: Spree Hof 4★ |
+
+### 6.3 Промпти
 
 | Назва | Аргументи | Призначення |
 |---|---|---|
-| `trip_summary` | `city: str`, `days: int`, `tone: str = "professional"` (professional, empathetic, concise) | шаблон підсумку плану |
-| `booking_reply` | `guest_name: str`, `hotel_name: str`, `check_in: str`, `nights: int`, `tone: str = "professional"` | шаблон повідомлення про бронювання або відмову |
+| `trip_summary` | `destination`, `nights` | шаблон підсумку подорожі |
+| `booking_reply` | `hotel`, `state` | шаблон повідомлення клієнту про стан бронювання |
 
-### 4.4 Транспорти
+### 6.4 Транспорти
 
-- **stdio** (розробка і тести, P-04): `MultiServerMCPClient({"travel": {"transport": "stdio", "command": "python", "args": ["mcp_server.py"]}})`. README `langchain-mcp-adapters` зазначає, що stdio призначений для застосунків на машині користувача. Тому в контейнерах його не використовуємо.
-- **Захист HTTP-сервера (W5).** `/mcp` вимагає `Authorization: Bearer <SERVICE_TOKEN>` (без токена — 401). `/healthz` відкритий. Host-заголовок перевіряється allow-list'ом `MCP_ALLOWED_HOSTS` (за замовчуванням `mcp-travel:*,localhost:*,127.0.0.1:*`); без цього клієнт з іменем сервісу отримує 421.
-- **streamable HTTP** (контейнер, P-03): `{"transport": "http", "url": "http://mcp-travel:8200/mcp", "headers": {"Authorization": "Bearer …"}}`. README адаптера: клієнтський транспорт `http` (або `streamable_http`) підтримує заголовки; для stdio заголовків немає.
-- **Сервер у контейнері.** У гілці `mcp` 1.x transport `streamable-http` (назву перевірити при T-503 за сигнатурою `FastMCP.run`).
+- **Streamable HTTP** (контейнерний стек): `http://mcp-travel:8200/mcp` з заголовком `Authorization: Bearer <SERVICE_TOKEN>`. Ендпоінт `/healthz` відкритий без токена.
+- **stdio** (локальна розробка і тести): запуск `mcp_server.py` у процесі клієнта.
 
-### 4.5 Помилки MCP
+### 6.5 Помилки інструментів
 
-- **Помилка виконання tool** (валідація, «не знайдено»): сервер повертає `isError`. Адаптер передає її моделі як `ToolMessage` зі статусом `error`, і агент може виправитися (поведінка за замовчуванням, README адаптера).
-- **Транспортна помилка або збій сесії**: адаптер піднімає виняток. Вузол `tools` перехоплює його і повертає `ToolMessage` з текстом «інструмент тимчасово недоступний» (ARCH §6.4).
+Інструмент повертає помилку у структурі `{"status": "error"}`. Агент отримує її як результат виклику і може виправити запит. Збій транспорту піднімається як виняток, і вузол інструментів перетворює його на повідомлення про тимчасову недоступність.
 
-## 5. Автентифікація
+## 7. Події NATS JetStream
 
-- **P-01:** `X-API-Key`, список ключів у `GATEWAY_API_KEYS` (через кому). Порівняння через `hmac.compare_digest`.
-- **P-02 і P-03:** `SERVICE_TOKEN`, спільний секрет між сервісами у внутрішній мережі. Ротація: SECURITY SEC-09.
-- **P-05 і P-06:** ключі провайдерів з `.env` (в образи не вбудовуються).
-- Ключі не потрапляють у журнали і в `trajectory.json` (SECURITY §6).
+Конверт: `{"event_id", "type", "produced_at", "data"}`. Для подій з детермінованим ключем `event_id` формується за UUID v5, тож повторна публікація має той самий ідентифікатор.
 
-## 6. Версіонування
-
-- REST: префікс `/v1`. Зміна тіла або обов'язкового поля потребує `/v2`.
-- MCP: назви tools, resources і prompts є контрактом. Їх зміна потребує оновлення цього файлу і `test_mcp_server.py`.
-
-## 7. Формат помилок REST
-
-```json
-{"status": "error", "error": "короткий опис", "code": "invalid_session_id"}
-```
-
-Стеки трасувань клієнту не повертаються. Вони лишаються в журналі сервісу без PII.
-
-## 8. Ідемпотентність
-
-- `POST …/messages` не ідемпотентний: кожен виклик може спричинити запит до LLM. Клієнт повторює тільки за потреби.
-- `book_hotel` не ідемпотентний: повторний виклик створює друге бронювання. Тому єдиний шлях виклику — HITL, а повтор після reject заборонено (AGENTS §5).
-- `POST …/approval` після першого рішення очищає очікування. Повторне рішення дає 409.
-
-## 9. Відхилені протоколи
-
-| ID | Протокол | Рішення | Обґрунтування | Коли переглянути |
+| Потік | Subject | Публікує | Споживає | Запис у records |
 |---|---|---|---|---|
-| G-01 | gRPC | не використовуємо | один внутрішній hop gateway → orchestrator; JSON достатній; `.proto` і кодогенерація додають роботу без балів ТЗ | потокова передача токенів або сотні викликів на секунду |
-| A-01 | A2A (Agent-to-Agent) | не використовуємо | агенти в одному процесі LangGraph; крю CrewAI викликається через REST (P-10), A2A не потрібен | якщо агенти з різних фреймворків мають працювати як незалежні сервіси з власним каталогом агентів |
-| — | черги повідомлень (Kafka, RabbitMQ) | не використовуємо | відповіді синхронні; черги для демо не потрібні | якщо HITL стане асинхронним на дні |
-
-## 10. Події NATS (JetStream)
-
-Конверт (сумісний з `shared/src/envelope.rs`): `{"event_id": UUID, "type": "<subject>", "produced_at": RFC 3339, "data": {…}}`.
-
-| Потік | Subjects | Хто публікує | Хто споживає | Дані, що записуються |
-|---|---|---|---|---|
-| `TRAVEL` | `booking.requested` | orchestrator (через outbox) | records-service | `bookings` зі статусом `requested` |
-| `TRAVEL` | `booking.confirmed` | orchestrator (через outbox) | records-service | `bookings` зі статусом `confirmed`, `booking_id` |
+| `TRAVEL` | `booking.requested` | orchestrator (через outbox) | records-service | `bookings`, статус `requested` |
+| `TRAVEL` | `booking.confirmed` | orchestrator (через outbox) | records-service | `bookings`, статус `confirmed` |
 | `TRAVEL` | `payment.status.changed` | partner-mock | records-service | `payments` |
 | `TRAVEL` | `verification.step.completed` | orchestrator | records-service | `verification_events` |
-| `QUALITY` | `feedback.submitted` | feedback-service | records-service | `quality_events` (тип `feedback.submitted`) |
+| `QUALITY` | `feedback.submitted` | feedback-service | records-service | `quality_events` |
 | `QUALITY` | `quality.scored` | feedback-service | records-service | `quality_events` |
+| `AUDIT` | `audit.event` | orchestrator (через outbox) | records-service | `audit_events` |
 
-- Кожен потік має `<subject>.dead` для повідомлень, що не обробились після `MAX_DELIVER = 5` спроб.
-- Ідемпотентність консюмера: таблиця `events_seen` (за `event_id`).
-- Оркестратор публікує через transactional outbox (`orchestrator.outbox`): подія не губиться, якщо NATS недоступний.
-- Перевірено наживо 2026-12-22: усі шість subjects записані в `records.events_seen` (`verification.step.completed` 116, `payment.status.changed` 48, `feedback.submitted` 32, `quality.scored` 31, `booking.requested` 29, `booking.confirmed` 29). Записи в `records.bookings` 29, `payments` 48, `verification_events` 116, `quality_events` 63.
+- Для кожного subject існує `<subject>.dead` для повідомлень, які не оброблено після 5 спроб (`MAX_DELIVER = 5`).
+- Споживач ідемпотентний: таблиця `events_seen` за `event_id`.
+- Orchestrator публікує через transactional outbox (`orchestrator.outbox`), тож подія не губиться, коли NATS тимчасово недоступний.
+
+## 8. Автентифікація
+
+| Межа | Механізм |
+|---|---|
+| клієнт → gateway | `X-API-Key` зі списку `GATEWAY_API_KEYS` |
+| консоль → gateway | `X-Admin-Key` зі списку `ADMIN_API_KEYS` |
+| сервіс → сервіс | `Bearer SERVICE_TOKEN` (спільний секрет у мережі `internal`) |
+| orchestrator, crew-agents → LLM | ключ провайдера з `.env`, лише в тих контейнерах, яким він потрібен |
+
+## 9. Ідемпотентність
+
+- `POST …/messages` не ідемпотентний: кожен виклик може спричинити запити до LLM і виклики інструментів.
+- `book_hotel` є ризиковою дією. Його виконує лише граф після рішення оператора (`approve` або `edit`). Після `reject` виклику немає.
+- Після рішення очищається очікування погодження. Повторне рішення дає `409`.
+- `POST /v1/bookings` у partner-mock ідемпотентний за `request_id`.
+- Споживачі подій ідемпотентні за `event_id`.
+
+## 10. Версіонування
+
+- REST має префікс версії `/v1` або `/internal/v1`. Зміна обов'язкового поля або тіла запиту вимагає нової версії.
+- Назви MCP-інструментів, ресурсів і промптів є контрактом. Зміна потребує оновлення цього файлу і тестів `test_mcp_server.py`.

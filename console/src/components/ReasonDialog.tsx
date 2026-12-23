@@ -15,12 +15,14 @@ interface Props {
   confirmText?: string; // якщо задано — користувач має ввести цей текст (для руйнівних дій)
   extra?: ReactNode; // додаткові поля над причиною (наприклад, вибір цілі бекапу)
   disabled?: boolean;
+  minReason?: number; // межі причини: за замовчуванням 5–300 (як у погодженнях), для бази знань — 8–200
+  maxReason?: number;
   onClose: () => void;
   onConfirm: (reason: string) => Promise<void>;
 }
 
 // Дія з обов'язковою причиною, яка піде в журнал аудиту. Причина: 5–300 символів (як у погодженнях).
-export function ReasonDialog({ open, title, description, confirmLabel, destructive, confirmText, extra, disabled, onClose, onConfirm }: Props) {
+export function ReasonDialog({ open, title, description, confirmLabel, destructive, confirmText, extra, disabled, minReason = 5, maxReason = 300, onClose, onConfirm }: Props) {
   const [reason, setReason] = useState("");
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | undefined>();
@@ -40,7 +42,7 @@ export function ReasonDialog({ open, title, description, confirmLabel, destructi
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const r = reason.trim();
-    if (r.length < 5) return setError(r ? "Щонайменше 5 символів" : "Вкажіть причину");
+    if (r.length < minReason) return setError(r ? `Щонайменше ${minReason} символів` : "Вкажіть причину");
     if (confirmText && typed.trim() !== confirmText) return setError(`Введіть «${confirmText}» для підтвердження`);
     setBusy(true);
     try {
@@ -76,7 +78,7 @@ export function ReasonDialog({ open, title, description, confirmLabel, destructi
               <Textarea
                 id="reason-text"
                 rows={3}
-                maxLength={300}
+                maxLength={maxReason}
                 value={reason}
                 aria-invalid={!!error || undefined}
                 placeholder="Наприклад: зависання черги, перезапуск після оновлення"

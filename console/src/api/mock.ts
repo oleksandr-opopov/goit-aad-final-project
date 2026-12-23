@@ -1,9 +1,10 @@
 import type {
-  Agent, Alert, Approval, ApprovalDecision, AuditEntry, Backup, BackupTarget, Customer, Feedback, KbDoc, KbInput, Order, Range, SearchHit, ServiceHealth,
+  Agent, Alert, Approval, ApprovalDecision, AuditEntry, Backup, BackupTarget, Customer, Feedback, KbDoc, KbInput, Order, Range, ServiceHealth,
 } from "./types";
-import { deleteRole, listRoles, saveRole, setUserGrants, setUserRole, type RoleInput } from "../auth/access";
+import { grantsOf, listRoles, loadAccess, roleOfUser } from "../auth/access";
+import { deleteConsoleRole, fetchGlobalSearch, fetchKbStats, saveConsoleRole, setConsoleUserAccess, type ConsoleRoleInput } from "./admin";
 import type { Permission } from "../auth/roles";
-import { agentActions, channelStats, geoTree, groupWindow, kbStats, llmStats, serviceEvents, serviceWindow, summary } from "./analytics";
+import { agentActions, channelStats, geoTree, groupWindow, llmStats, serviceEvents, serviceWindow, summary } from "./analytics";
 import { KB_SEED } from "./kbArticles";
 
 // Мок-бекенд консолі. Тестові дані, без реальних персональних даних. Інтерфейс збігається з майбутнім клієнтом
@@ -181,31 +182,28 @@ export const api = {
     return delay({ ...c, name: `${c.name.split(" ")[0]} ••••`, email: maskEmail(c.email), phone: maskPhone(c.phone), notes: c.notes ? "••••" : "" });
   },
   listAgents: () => delay(agents),
-  // Права і ролі. Кожна зміна проходить перевірку на блокування і пишеться в аудит.
+  // Права і ролі: записи йдуть у records (перевірка прав, блокування останнього адміністратора і аудит — на сервері).
   listRoles: () => delay(listRoles()),
-  saveRole: (input: RoleInput, actor: string, reason: string) => {
-    const r = saveRole(input);
-    if (!r.ok) return Promise.reject(new Error(r.error));
-    record(actor, input.id ? "role.update" : "role.create", r.id ?? "", reason);
-    return delay(r.id);
+  saveRole: async (input: ConsoleRoleInput, actor: string, reason: string) => {
+    const role = await saveConsoleRole(input, actor, reason);
+    await loadAccess();
+    return role.id;
   },
-  deleteRole: (id: string, actor: string, reason: string) => {
-    const r = deleteRole(id);
-    if (!r.ok) return Promise.reject(new Error(r.error));
-    record(actor, "role.delete", id, reason);
-    return delay(true);
+  deleteRole: async (id: string, actor: string, reason: string) => {
+    await deleteConsoleRole(id, actor, reason);
+    await loadAccess();
+    return true;
   },
-  setUserRole: (userId: string, roleId: string, actor: string, reason: string) => {
-    const r = setUserRole(userId, roleId);
-    if (!r.ok) return Promise.reject(new Error(r.error));
-    record(actor, "user.role_change", userId, `${reason} → ${roleId}`);
-    return delay(true);
+  setUserRole: async (userId: string, roleId: string, actor: string, reason: string) => {
+    const g = grantsOf(userId);
+    await setConsoleUserAccess(userId, { roleId, add: g.add, remove: g.remove }, actor, reason);
+    await loadAccess();
+    return true;
   },
-  setUserGrants: (userId: string, add: Permission[], remove: Permission[], actor: string, reason: string) => {
-    const r = setUserGrants(userId, add, remove);
-    if (!r.ok) return Promise.reject(new Error(r.error));
-    record(actor, "user.grants_change", userId, reason);
-    return delay(true);
+  setUserGrants: async (userId: string, add: Permission[], remove: Permission[], actor: string, reason: string) => {
+    await setConsoleUserAccess(userId, { roleId: roleOfUser(userId), add, remove }, actor, reason);
+    await loadAccess();
+    return true;
   },
   // Обслуговування: перезапуск сервісу. Сервіс на час перезапуску — деградація, потім знову працює.
   restartService: (id: string, actor: string, reason: string) => new Promise<void>((resolve, reject) => {
@@ -293,7 +291,7 @@ export const api = {
   }),
   searchKb: (q: string) => delay(kb.filter((d) => d.indexedAt && bySearch(q, d.id, d.title)).map((d, i) => ({ doc: d.id, title: d.title, distance: +(0.31 + i * 0.07).toFixed(2) })).filter((h) => h.distance <= 0.72)),
   // Статистика звернень агентів до бази знань за період.
-  kbUsage: (range: Range) => delay(kbStats(range, kb.map((d) => ({ id: d.id, title: d.title })))),
+  kbUsage: (range: Range) => fetchKbStats(range),
   listFeedback: () => delay(feedback),
   listServices: () => delay(services),
   listAlerts: () => delay(alerts),
@@ -314,17 +312,7 @@ export const api = {
   channelStats: (range: Range) => delay(channelStats(range)),
   geoTree: (range: Range) => delay(geoTree(range)),
   listAudit: () => delay(audit),
-  search: (q: string): Promise<SearchHit[]> => {
-    if (!q.trim()) return delay([]);
-    const hits: SearchHit[] = [
-      ...orders.filter((o) => bySearch(q, o.id, o.hotel, o.city)).map((o) => ({ kind: "order" as const, id: o.id, title: `${o.id} · ${o.hotel}`, subtitle: `${o.city}, оплата: ${o.payment}`, link: `/orders/${o.id}` })),
-      ...customers.filter((c) => bySearch(q, c.name, c.id)).map((c) => ({ kind: "customer" as const, id: c.id, title: `${c.id} · ${c.name.split(" ")[0]} ••••`, subtitle: c.city, link: `/customers/${c.id}` })),
-      ...agents.filter((a) => bySearch(q, a.id, a.framework)).map((a) => ({ kind: "agent" as const, id: a.id, title: a.id, subtitle: `${a.framework}, статус ${a.status}`, link: "/agents" })),
-      ...kb.filter((d) => bySearch(q, d.id, d.title)).map((d) => ({ kind: "kb" as const, id: d.id, title: d.title, subtitle: "База знань", link: `/kb/${d.id}` })),
-      ...approvals.filter((a) => bySearch(q, a.id, a.summary)).map((a) => ({ kind: "approval" as const, id: a.id, title: a.id, subtitle: a.summary, link: "/approvals" })),
-    ];
-    return delay(hits.slice(0, 12));
-  },
+  search: (q: string) => fetchGlobalSearch(q),
 };
 
 function customerName(id: string): string {

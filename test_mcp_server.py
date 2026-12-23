@@ -27,12 +27,32 @@ async def test_list_tools_exposes_five_tools():
     assert all(t.description for t in tools.tools), "кожен tool має докстрінг"
 
 
-async def test_call_tool_get_weather_ok():
+async def test_call_tool_get_weather_ok(monkeypatch):
+    import mcp_server
+
+    async def fake_lookup(city):  # звернення до weather-service не відбувається в юніт-тесті
+        return 200, {"status": "ok", "data": {"city": "Rome", "temperature_c": 11.4,
+                                              "condition": "хмарно", "wind_kmh": 7.2}}
+
+    monkeypatch.setattr(mcp_server, "_weather_lookup", fake_lookup)
     async with create_connected_server_and_client_session(mcp._mcp_server) as client:
         result = await client.call_tool("get_weather", {"city": "Rome"})
     data = _payload(result)
     assert data["status"] == "ok"
-    assert "сонячно" in data["data"]["forecast"]
+    assert "хмарно" in data["data"]["forecast"] and "11.4" in data["data"]["forecast"]
+
+
+async def test_call_tool_get_weather_unavailable_is_error_not_mock(monkeypatch):
+    import mcp_server
+
+    async def down(city):
+        return 503, {"status": "error", "code": "weather_unavailable"}
+
+    monkeypatch.setattr(mcp_server, "_weather_lookup", down)
+    async with create_connected_server_and_client_session(mcp._mcp_server) as client:
+        result = await client.call_tool("get_weather", {"city": "Paris"})
+    data = _payload(result)
+    assert data["status"] == "error" and "data" not in data
 
 
 async def test_call_tool_convert_currency_ok():

@@ -26,6 +26,7 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     pub upstream: Arc<Upstream>,
     pub feedback: Arc<Upstream>,
+    pub records: Arc<Upstream>,
     pub limiter: Arc<RateLimiter>,
 }
 
@@ -34,13 +35,28 @@ impl AppState {
         let upstream = Upstream::new(&cfg.orchestrator_url, &cfg.service_token, cfg.upstream_timeout_sec);
         let limiter = RateLimiter::new(cfg.rate_limit_max, cfg.rate_limit_window_sec);
         let feedback = Upstream::new(&cfg.feedback_service_url, &cfg.service_token, cfg.upstream_timeout_sec);
-        Self { cfg: Arc::new(cfg), upstream: Arc::new(upstream), feedback: Arc::new(feedback), limiter: Arc::new(limiter) }
+        let records = Upstream::new(&cfg.records_service_url, &cfg.service_token, cfg.upstream_timeout_sec);
+        Self {
+            cfg: Arc::new(cfg),
+            upstream: Arc::new(upstream),
+            feedback: Arc::new(feedback),
+            records: Arc::new(records),
+            limiter: Arc::new(limiter),
+        }
     }
 }
 
 #[derive(Deserialize)]
 struct MessageIn {
     message: String,
+    /// Ідентифікатор клієнта для аудиту (необов'язковий). Довіряється ключу API, як і решта тіла запиту.
+    #[serde(default)]
+    client_id: Option<String>,
+}
+
+/// Допустимі ідентифікатори (client_id, approver_id, фільтри аудиту): ASCII-літери, цифри, `_ . -`, до 64 символів.
+pub fn safe_token(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 64 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
 #[derive(Deserialize)]
@@ -69,7 +85,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/feedback", post(post_feedback))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_api_key))
         .layer(DefaultBodyLimit::max(16 * 1024));
-    Router::new().route("/healthz", get(healthz)).merge(v1).with_state(state)
+    Router::new()
+        .route("/healthz", get(healthz))
+        .merge(v1)
+        .merge(crate::admin::router(state.clone()))
+        .with_state(state)
 }
 
 async fn healthz() -> Json<Value> {
@@ -123,8 +143,14 @@ async fn post_message(State(st): State<AppState>, Path(id): Path<String>, body: 
         Verdict::Clean(text) => text,
         Verdict::Blocked(reason) => return blocked(&id, reason),
     };
+    if let Some(cid) = input.client_id.as_deref() {
+        if !safe_token(cid) {
+            return api_err(StatusCode::BAD_REQUEST, "invalid_body", "client_id: до 64 символів A-Za-z0-9_.-");
+        }
+    }
     let path = format!("/internal/v1/threads/{id}/messages");
-    let reply = st.upstream.send(Method::POST, &path, Some(&json!({"message": clean}))).await;
+    let payload = json!({"message": clean, "client_id": input.client_id});
+    let reply = st.upstream.send(Method::POST, &path, Some(&payload)).await;
     relay_run_result(&id, reply)
 }
 
@@ -191,7 +217,7 @@ async fn thread_state(st: &AppState, id: &str) -> Result<Value, Response> {
 }
 
 /// Відповідь RunResult: маскування PII у всьому тілі відповіді (SEC-02) і поле `pii_masked`.
-fn relay_run_result(session_id: &str, reply: Result<UpstreamReply, UpstreamError>) -> Response {
+pub(crate) fn relay_run_result(session_id: &str, reply: Result<UpstreamReply, UpstreamError>) -> Response {
     match reply {
         Ok(r) if r.status == 200 => {
             let mut body = r.body;

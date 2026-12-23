@@ -26,6 +26,8 @@ services:
     environment:
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       PARTNER_MOCK_URL: http://partner-mock:8400
+      WEATHER_URL: http://weather-service:8700
+      RECORDS_SERVICE_URL: http://records-service:8500
       CHROMA_URL: http://chroma-db:8000
       OBSERVABILITY: ${OBSERVABILITY:-langfuse}
       LANGFUSE_BASE_URL: http://langfuse-web:3000
@@ -35,10 +37,34 @@ services:
     networks: [internal, obs]
     depends_on:
       partner-mock: {condition: service_healthy}
+      weather-service: {condition: service_healthy}
+      records-service: {condition: service_healthy}
       chroma-db: {condition: service_started}  # образ без curl/python: healthcheck немає; search повторює ініціалізацію
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8200/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  # weather-service: обгортка Open-Meteo для tool get_weather (реальна погода, без ключа API).
+  # Єдина служба з виходом в інтернет для погоди: mcp-travel залишається у internal-мережі.
+  weather-service:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: weather-service/Dockerfile
+    image: fp-weather-service:dev
+    user: "10001"
+    environment:
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+    expose: ["8700"]
+    networks: [internal, egress]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8700/healthz', timeout=3)"]
       interval: 5s
       timeout: 4s
       retries: 12
@@ -150,6 +176,8 @@ services:
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       ORCHESTRATOR_URL: http://orchestrator:8100
       FEEDBACK_SERVICE_URL: http://feedback-service:8600
+      RECORDS_SERVICE_URL: http://records-service:8500
+      ADMIN_API_KEYS: ${ADMIN_API_KEYS:-}
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-30}
       RATE_LIMIT_WINDOW_SEC: ${RATE_LIMIT_WINDOW_SEC:-60}
       MAX_MESSAGE_CHARS: ${MAX_MESSAGE_CHARS:-5000}

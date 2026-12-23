@@ -15,11 +15,13 @@ log = logging.getLogger("orchestrator.trajectory")
 class TrajectoryLogger:
     """Збирає події кроків і зберігає їх у JSON-файл (один файл на MAS). Q-20: подвійно пише в PostgreSQL, якщо є store."""
 
-    def __init__(self, path: str | Path = "artifacts/trajectory.json", store: Any = None, model: str = "") -> None:
+    def __init__(self, path: str | Path = "artifacts/trajectory.json", store: Any = None, model: str = "",
+                 audit: Any = None) -> None:
         self.path = Path(path)
         self.events: list[dict[str, Any]] = []
         self.store = store  # PostgresTrajectoryStore або None
         self.model = model  # назва моделі LLM; дозволяє рахувати події окремо для кожної моделі
+        self.audit = audit  # AuditSink або None: кроки, що входять в аудит, стають подіями для адміністратора
 
     def record(self, agent_name: str, thread_id: str, event: str, **data: Any) -> None:
         row = {
@@ -36,6 +38,11 @@ class TrajectoryLogger:
                 self.store.write(row)
             except Exception as exc:  # запис у БД не має зупиняти граф
                 log.warning("запис траєкторії в PostgreSQL не вдався: %s", type(exc).__name__)
+        if self.audit is not None:
+            try:
+                self.audit.record_trajectory(row)
+            except Exception as exc:  # аудит не має зупиняти граф
+                log.warning("аудит не записано: %s", type(exc).__name__)
 
     def save(self) -> Path:
         self.path.parent.mkdir(parents=True, exist_ok=True)

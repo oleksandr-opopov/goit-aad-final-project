@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import { adminProxy } from "./vite-plugins/adminProxy";
 import { avatarStore } from "./vite-plugins/avatarStore";
 
 // PWA: офлайн-оболонка і встановлення на робочий стіл. Дані API ніколи не кешуються (з міркувань ПІІ).
@@ -11,6 +12,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     avatarStore(),
+    adminProxy(),
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg"],

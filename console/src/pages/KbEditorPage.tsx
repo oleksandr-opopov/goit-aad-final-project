@@ -9,11 +9,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import { api } from "../api/mock";
+import { createKbArticle, fetchKbArticle, reindexKbArticle, updateKbArticle, type KbArticle, type KbArticleInput } from "../api/admin";
 import { KB_CATEGORY } from "../api/kbArticles";
-import type { KbCategory, KbInput } from "../api/types";
+import type { KbCategory } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
-import { runReindex } from "../components/KbReindex";
+import { ReasonDialog } from "../components/ReasonDialog";
 import { ResultPage } from "../components/ResultPage";
 
 const schema = z.object({
@@ -22,60 +22,67 @@ const schema = z.object({
   body: z.string().trim().min(40, "Текст має містити щонайменше 40 символів").max(8000, "Не більше 8000 символів"),
 });
 
-// Створення (/kb/new) і редагування (/kb/:id/edit). Після збереження система сама запускає переіндексацію
-// і показує два повідомлення: «Збережено» і «Переіндексовано».
+// Створення (/kb/new) і редагування (/kb/:id/edit). Збереження пише в records з причиною в аудит,
+// далі стаття одразу переіндексовується: агенти бачать нову версію після збереження.
 export function KbEditorPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { session } = useAuth();
-  const actor = session?.name ?? "система";
+  const actorId = session?.userId ?? "";
   const isNew = !id;
-  const [loaded, setLoaded] = useState<boolean>(isNew);
-  const [missing, setMissing] = useState(false);
-  const [values, setValues] = useState<KbInput>({ title: "", category: "visa", body: "" });
-  const [errors, setErrors] = useState<Partial<Record<keyof KbInput, string>>>({});
-  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState<KbArticle | null | undefined>(isNew ? null : undefined);
+  const [values, setValues] = useState<KbArticleInput>({ title: "", category: "visa", body: "" });
+  const [errors, setErrors] = useState<Partial<Record<keyof KbArticleInput, string>>>({});
+  const [confirming, setConfirming] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     if (isNew) return;
-    api.getKb(id!).then((d) => {
-      if (!d) return setMissing(true);
-      setValues({ title: d.title, category: d.category, body: d.body });
-      setLoaded(true);
-    });
+    fetchKbArticle(id!)
+      .then((a) => {
+        setLoaded(a);
+        if (a) setValues({ title: a.title, category: a.category, body: a.body });
+      })
+      .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : "помилка"));
   }, [id, isNew]);
 
-  if (missing) return <ResultPage status="404" title="Статтю не знайдено" description="Редагувати нічого: стаття видалена або посилання застаріле." />;
-  if (!loaded) return <p className="text-sm text-muted-foreground">Завантаження статті…</p>;
+  if (loadError) return <ResultPage status="error" title="Статтю не вдалося прочитати" description={loadError} />;
+  if (loaded === null) return <ResultPage status="404" title="Статтю не знайдено" description="Редагувати нічого: стаття видалена або посилання застаріле." />;
+  if (loaded === undefined) return <p className="text-sm text-muted-foreground">Завантаження статті…</p>;
 
-  const submit = async (e: FormEvent) => {
+  const validate = (e: FormEvent) => {
     e.preventDefault();
     const parsed = schema.safeParse(values);
     if (!parsed.success) {
       const next: typeof errors = {};
-      for (const issue of parsed.error.issues) next[issue.path[0] as keyof KbInput] ??= issue.message;
+      for (const issue of parsed.error.issues) next[issue.path[0] as keyof KbArticleInput] ??= issue.message;
       setErrors(next);
       return;
     }
     setErrors({});
-    setBusy(true);
+    setConfirming(true);
+  };
+
+  const save = async (reason: string) => {
+    const parsed = schema.parse(values);
     try {
-      // 1) Збереження. 2) Автоматична переіндексація. Кожен крок — окреме повідомлення.
-      const doc = isNew
-        ? await toast.promise(api.createKb(parsed.data, actor), {
-          loading: { title: "Створюємо статтю…" },
-          success: { title: "Збережено", description: parsed.data.title },
-          error: (err) => ({ title: "Не вдалося зберегти", description: err instanceof Error ? err.message : "" }),
-        })
-        : await toast.promise(api.updateKb(id!, parsed.data, actor), {
-          loading: { title: "Зберігаємо зміни…" },
-          success: { title: "Збережено", description: parsed.data.title },
-          error: (err) => ({ title: "Не вдалося зберегти", description: err instanceof Error ? err.message : "" }),
-        });
-      await runReindex(doc, actor);
-      navigate(`/kb/${doc.id}`);
-    } catch {
-      setBusy(false);
+      const saved = isNew
+        ? await createKbArticle(parsed, actorId, reason)
+        : await updateKbArticle(id!, parsed, loaded!.version, actorId, reason);
+      try {
+        await reindexKbArticle(saved.id, actorId, reason);
+        toast.add({ title: "Збережено і переіндексовано", description: `${saved.title}: версія ${saved.version}` });
+      } catch {
+        // Запис у records уже відбувся: стаття збережена, а індекс — ні. Переіндексацію можна повторити з картки статті.
+        toast.add({ title: "Збережено, але індекс не оновлено", description: "ChromaDB недоступний. Переіндексуйте статтю з її картки." });
+      }
+      navigate(`/kb/${saved.id}`);
+    } catch (ex) {
+      const msg = ex instanceof Error ? ex.message : "";
+      if (msg.includes("змінили інші")) {
+        toast.add({ title: "Стаття змінилася", description: "Її редагували інші. Оновіть сторінку і повторіть зміни." });
+      }
+      throw ex;
     }
   };
 
@@ -91,10 +98,12 @@ export function KbEditorPage() {
       <Card className="glass min-w-0 max-w-3xl">
         <CardHeader>
           <CardTitle>Текст статті</CardTitle>
-          <CardDescription>Після збереження стаття переіндексується автоматично. Агенти використовують нову версію лише після цього.</CardDescription>
+          <CardDescription>
+            {isNew ? "Після збереження стаття одразу переіндексується, і агенти зможуть її використовувати." : `Поточна версія v${loaded.version}. Після збереження нова версія одразу переіндексується.`}
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={submit} noValidate className="flex flex-col gap-5">
+          <form onSubmit={validate} noValidate className="flex flex-col gap-5">
             <FieldGroup>
               <Field data-invalid={!!errors.title || undefined}>
                 <FieldLabel htmlFor="kb-title">Назва</FieldLabel>
@@ -133,12 +142,23 @@ export function KbEditorPage() {
               </Field>
             </FieldGroup>
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={busy}>{busy ? "Зберігаємо…" : "Зберегти і переіндексувати"}</Button>
+              <Button type="submit">Зберегти і переіндексувати</Button>
               <Button type="button" variant="ghost" onClick={() => navigate(isNew ? "/kb" : `/kb/${id}`)}>Скасувати</Button>
             </div>
           </form>
         </CardContent>
       </Card>
+
+      <ReasonDialog
+        open={confirming}
+        title={isNew ? "Створити статтю?" : "Зберегти зміни?"}
+        description="Причина піде в журнал аудиту. Стаття збережеться в records і одразу переіндексується в ChromaDB."
+        confirmLabel="Зберегти"
+        minReason={8}
+        maxReason={200}
+        onClose={() => setConfirming(false)}
+        onConfirm={save}
+      />
     </div>
   );
 }

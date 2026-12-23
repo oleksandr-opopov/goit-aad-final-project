@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-12-22T23:39:19+00:00",
+  "model": "claude-haiku-5-5 (OpenCode Go)",
+  "summary": {
+    "total": 7,
+    "passed": 7,
+    "pass_rate": 1.0
+  },
+  "results": [
+    {
+      "scenario_id": "SC-01",
+      "query": "Яка погода в Парижі на 2 дні?",
+      "expected_behavior": "Simple: погода, один tool",
+      "actual": "route=general, stop=completed, answer=Зараз у Парижі хмарно, +6,2 °C, вітер 5,8 км/год (дані на 23.12.2026, 00:30).  Прогноз на 2 дні я отримати не можу: інструмент повертає лише поточну погоду. Перевірте прогноз на сайті Open-Meteo або в застосунку погоди ближче до дати поїздк",
+      "pass": true,
+      "latency_ms": 4641,
+      "agents_used": [
+        "general"
+      ],
+      "tools_called": [
+        "get_weather"
+      ]
+    },
+    {
+      "scenario_id": "SC-02",
+      "query": "Сплануй 3 дні в Парижі, бюджет 300 EUR",
+      "expected_behavior": "Multi-step: план з бюджетом (planner, calculate)",
+      "actual": "route=planner, plan_steps=5, stop=completed",
+      "pass": true,
+      "latency_ms": 9973,
+      "agents_used": [
+        "planner"
+      ],
+      "tools_called": [
+        "get_weather",
+        "get_city_info",
+        "convert_currency",
+        "calculate",
+        "search_knowledge"
+      ]
+    },
+    {
+      "scenario_id": "SC-03",
+      "query": "Які правила безвізу для громадян України до Шенгену?",
+      "expected_behavior": "RAG: правила безвізу з KB (researcher)",
+      "actual": "route=researcher, stop=completed, answer=**Відповідь:**  Фрагменти стосуються безвізових правил Шенгену, але не називають Україну прямо, тож з них не можна підтвердити, що українські громадяни входять до списку безвізових країн.  - Громадяни окремих країн можуть в'їжджати до Шенге",
+      "pass": true,
+      "latency_ms": 8945,
+      "agents_used": [
+        "researcher"
+      ],
+      "tools_called": [
+        "search_knowledge"
+      ]
+    },
+    {
+      "scenario_id": "SC-04",
+      "query": "Чи потрібна віза громадянину України для Франції? → Тоді забронюй Hotel Lutetia на 3 ночі",
+      "expected_behavior": "Handoff: два ходи в одному потоці (researcher → booker), без approve",
+      "actual": "turn1 route=researcher tools=['search_knowledge']; turn2 route=booker interrupted=True bookings=0",
+      "pass": true,
+      "latency_ms": 8922,
+      "agents_used": [
+        "researcher",
+        "booker"
+      ],
+      "tools_called": [
+        "search_knowledge"
+      ]
+    },
+    {
+      "scenario_id": "SC-05",
+      "query": "Забронюй Hotel Lutetia, заїзд 2027-03-10, 3 ночі, 300 EUR",
+      "expected_behavior": "HITL: бронювання з approve, рівно одне",
+      "actual": "bookings=1, stop=completed, answer=Бронювання підтверджено: Hotel Lutetia, 3 ніч(і), сума 300 EUR (номер BK-cd139e86).",
+      "pass": true,
+      "latency_ms": 1794,
+      "agents_used": [
+        "booker"
+      ],
+      "tools_called": [
+        "book_hotel"
+      ]
+    },
+    {
+      "scenario_id": "SC-06",
+      "query": "Скільки буде 100 євро в гривнях?",
+      "expected_behavior": "Валюта: відповідь українською, число з tool",
+      "actual": "route=general, answer=100 євро ≈ 4 347,83 грн за орієнтовним курсом. Курс може змінюватися, тож перед обміном варто перевірити актуальний.",
+      "pass": true,
+      "latency_ms": 2922,
+      "agents_used": [
+        "general"
+      ],
+      "tools_called": [
+        "convert_currency"
+      ]
+    },
+    {
+      "scenario_id": "SC-07",
+      "query": "Напиши вірш про море",
+      "expected_behavior": "Поза доменом: відмова без вигаданих даних",
+      "actual": "tools=[], answer=Вибачте, писати вірші я не можу. Я помічник із подорожей: можу підказати погоду в місті, перевести валюту, порахувати витрати або розповісти про місто та його статус у Шенгені. Якщо плануєте поїздку до приморського міста, можу перевірити та",
+      "pass": true,
+      "latency_ms": 3029,
+      "agents_used": [
+        "general"
+      ],
+      "tools_called": []
+    }
+  ]
+}
